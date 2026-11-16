@@ -42,9 +42,16 @@ canon_path() {
   set +f
   IFS=$_oldifs
   _out=${_out:-/}
+  # Resolve the deepest existing ancestor physically, then re-append the not-yet-existing tail,
+  # so a symlinked ancestor of a new file is still seen for what it points to.
+  _rest=${_out##*/}
   _dir=${_out%/*}
-  if [ -n "$_dir" ] && [ -d "$_dir" ]; then
-    _dir=$(cd "$_dir" && pwd -P) && _out="${_dir%/}/${_out##*/}"
+  while [ -n "$_dir" ] && [ ! -d "$_dir" ]; do
+    _rest="${_dir##*/}/$_rest"
+    _dir=${_dir%/*}
+  done
+  if [ -n "$_dir" ]; then
+    _dir=$(cd "$_dir" && pwd -P) && _out="${_dir%/}/$_rest"
   fi
   printf '%s\n' "$_out"
 }
