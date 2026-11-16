@@ -5,14 +5,14 @@ description: Read the factory run log (runs.jsonl), spot patterns in rework and 
 
 # factory:retro
 
-Optional stage after ship. Input: `${CLAUDE_PLUGIN_DATA}/runs.jsonl` written by `scripts/log-run.sh` (one line per session ended on a factory branch). Argument: `[N]`, how many trailing lines to read, default 10.
+Optional stage after ship. Input: `${CLAUDE_PLUGIN_DATA}/runs.jsonl` written by `scripts/log-run.sh` (one line per session ended on a factory branch). Argument: `[N]`, how many of the most recent tasks to analyze, default 10.
 
 ## 1. Load
 
 1. If `CLAUDE_PLUGIN_DATA` is unset or `runs.jsonl` is missing: say "No run log yet" and stop.
-2. `tail -n <N> "${CLAUDE_PLUGIN_DATA}/runs.jsonl"`. Skip lines that are not valid JSON and report how many were skipped.
-3. Runs are lines, not tasks: a task spanning several sessions logs several lines. Group by `key` and use the last line per key as that task's outcome.
-4. Fewer than 5 runs (after grouping): print "Not enough data: <n> runs, need at least 5. Run more tasks first." and stop. Propose nothing.
+2. Read the whole file. Skip lines that are not valid JSON and report how many were skipped.
+3. Runs are tasks, not lines: a task spanning several sessions logs several lines. Group by `key`, keep the last line per key as that task's outcome, order tasks by that line's `ts`, and keep the last N tasks (N from the argument, default 10).
+4. Fewer than 5 tasks: print "Not enough data: <n> tasks, need at least 5. Run more tasks first." and stop. Propose nothing.
 
 ## 2. Analyze
 
