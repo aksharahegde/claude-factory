@@ -11,7 +11,7 @@ Optional stage after ship. Input: `${CLAUDE_PLUGIN_DATA}/runs.jsonl` written by 
 
 1. If `CLAUDE_PLUGIN_DATA` is unset or `runs.jsonl` is missing: say "No run log yet" and stop.
 2. Read the whole file. Skip lines that are not valid JSON and report how many were skipped.
-3. Runs are tasks, not lines: a task spanning several sessions logs several lines. Group by `key`, keep the last line per key as that task's outcome, order tasks by that line's `ts`, and keep the last N tasks (N from the argument, default 10).
+3. Runs are tasks, not lines: a task spanning several sessions logs several lines. Group by `repo` and `key` together (the log is shared across repos), keep the last line per pair as that task's outcome, order tasks by that line's `ts`, and keep the last N tasks (N from the argument, default 10; a non-numeric or zero N falls back to 10).
 4. Fewer than 5 tasks: print "Not enough data: <n> tasks, need at least 5. Run more tasks first." and stop. Propose nothing.
 
 ## 2. Analyze

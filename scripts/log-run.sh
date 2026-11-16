@@ -42,10 +42,10 @@ TEXT=$(tr -d '\000' < "$SPEC" 2>/dev/null)
 tier=$(printf '%s\n' "$TEXT" | sed -n 's/^Risk tier:[[:space:]]*//p' | head -n 1)
 status=$(printf '%s\n' "$TEXT" | sed -n 's/^Status:[[:space:]]*//p' | head -n 1)
 # section <heading>: lines under "## <heading>" up to the next "## ".
-section() { printf '%s\n' "$TEXT" | awk -v h="## $1" '$0 ~ "^## " { on = (index($0, h) == 1) ; next } on'; }
-rework=$(section "Risks" | grep -cE '^[-* ]*Rework [0-9]+:')
+section() { printf '%s\n' "$TEXT" | awk -v h="## $1" '$0 ~ "^## " { on = ($0 == h) ; next } on'; }
+rework=$(section "Risks / open questions" | grep -cE '^[-* ]*Rework [0-9]+:')
 review=$(printf '%s\n' "$TEXT" | grep -E '^Review:' | tail -n 1)
-verify=$(section "Verification log" | sed -n 's/^Result:[[:space:]]*//p' | tail -n 1)
+verify=$(section "Verification log" | sed -n 's/^Result:[[:space:]]*//p' | tail -n 1 | tr -d '*`' | tr 'A-Z' 'a-z')
 case "$verify" in *\|*) verify="" ;; pass*) verify=pass ;; fail*) verify=fail ;; *) verify="" ;; esac
 common=$(git -C "$FAC_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
 repo=$(basename "$(dirname "${common:-$FAC_ROOT/.git}")")

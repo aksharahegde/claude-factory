@@ -127,6 +127,11 @@ printf 'Risk tier: low\n## Verification log\nResult: pass | fail\n' > "$PH/docs/
 check "placeholder exit" 0 "$(run "$PH" s12)"
 check "placeholder verify empty" "" "$(tail -n 1 "$OUT" | jq -r .verify_result)"
 check "unsafe key not logged" 0 "$(grep -c 'a/b' "$OUT")"
+# Case and markdown in Result are normalized.
+UP="$TMP/up"; mkrepo "$UP" factory/AIV-3
+printf 'Risk tier: low\n## Verification log\nResult: **PASS**\n' > "$UP/docs/specs/AIV-3-spec.md"
+run "$UP" s13 >/dev/null
+check "PASS normalized" pass "$(tail -n 1 "$OUT" | jq -r .verify_result)"
 # Corrupt line does not defeat dedup.
 printf 'garbage{\n' >> "$OUT"
 n=$(lines); run "$PH" s12 >/dev/null
