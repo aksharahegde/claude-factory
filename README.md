@@ -10,7 +10,10 @@ Private Claude Code plugin that gives any repo deterministic guardrails and a bo
 
 - Pipeline skills, one per stage, handoff via the spec file: `/factory:intake` (AiVyuha key, GitHub issue or text), `spec` (Gate 1), `build` (worktree + TDD), `verify` (commands + exit codes into the spec), `review` (`spec-reviewer` agent + `/code-review`, max 2 rework loops), `ship` (PR with spec link, AC checklist, verification log; never merges).
 
-Both scripts exit 0 immediately when the repo has no `.claude/factory.json`, so enabling the plugin elsewhere costs nothing. Requires `jq`.
+- Run log (`scripts/log-run.sh`, `SessionEnd`): on a session ending on `<branch_prefix><key>` with a spec file, appends one JSON line to `${CLAUDE_PLUGIN_DATA}/runs.jsonl`: `ts, repo, key, tier, spec_status, rework_loops` (count of `Rework <n>:` lines), `review_line, verify_result` (last `Result:` in the Verification log), `session_id`. One line per session id; always exits 0, errors go to stderr. Needs `jq` and `CLAUDE_PLUGIN_DATA`.
+- `/factory:retro [N]`: reads the last N log lines (default 10), needs at least 5 runs, proposes at most 3 changes (`CLAUDE.md` rule, `protected_paths`/`high_risk_paths` entry, reviewer checklist line, guard pattern) and writes each only after you approve it.
+
+Both guard scripts exit 0 immediately when the repo has no `.claude/factory.json`, so enabling the plugin elsewhere costs nothing. Requires `jq`.
 
 ## Install (local)
 
@@ -25,5 +28,6 @@ Enable it per trusted repo: `factory.json` commands run from hooks.
 
 ```
 sh scripts/test/guard_test.sh
+sh scripts/test/log_run_test.sh
 claude plugin validate --strict .
 ```
