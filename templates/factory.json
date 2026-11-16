@@ -3,7 +3,9 @@
   "base_branch": "main",
   "branch_prefix": "factory/",
   "spec_dir": "docs/specs",
-  "task_source": { "type": "text" },
+  "task_source": {
+    "type": "text"
+  },
   "commands": {
     "setup": "",
     "format": "",
@@ -14,9 +16,19 @@
     "test_full": "",
     "build": ""
   },
-  "protected_paths": [".env*", "**/secrets/**", "*.pem", "*.key"],
+  "protected_paths": [
+    ".env*",
+    "**/secrets/**",
+    "*.pem",
+    "*.key",
+    ".claude/factory.json",
+    ".claude/settings*.json"
+  ],
   "high_risk_paths": [],
   "stop_check": "fast_check",
-  "budgets": { "headless_max_usd": 3, "headless_max_turns": 60 },
+  "budgets": {
+    "headless_max_usd": 3,
+    "headless_max_turns": 60
+  },
   "parallel_lanes": 3
 }

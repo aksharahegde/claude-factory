@@ -28,8 +28,11 @@ hit() { case "$1" in $2) return 0 ;; esac; return 1; }
 # protected_match <path>: print the first protected_paths pattern the path matches.
 protected_match() {
   _p=$1
+  # git reports physical roots (/private/var/...) while tool paths may be logical (/var/...).
+  _alt=${FAC_ROOT#/private}
   case "$_p" in
     "$FAC_ROOT"/*) _rel=${_p#"$FAC_ROOT"/} ;;
+    "$_alt"/*) _rel=${_p#"$_alt"/} ;;
     *) _rel=$_p ;;
   esac
   _base=${_rel##*/}
