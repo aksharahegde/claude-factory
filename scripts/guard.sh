@@ -53,11 +53,9 @@ lower() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
 
 # protected_match <path>: print the first protected_paths pattern the path matches.
 # Matching is case-insensitive (macOS default filesystem) and done on the canonical path.
+# Takes an ABSOLUTE path only: callers resolve relative paths against their own base (CWD or FAC_ROOT).
 protected_match() {
-  case "$1" in
-    /*) _p=$(canon_path "$1") ;;
-    *) _p=$(canon_path "$FAC_ROOT/$1") ;;
-  esac
+  _p=$(canon_path "$1")
   # git reports physical roots (/private/var/...) while tool paths may be logical (/var/...).
   _alt=${FAC_ROOT#/private}
   case "$_p" in
@@ -78,10 +76,14 @@ protected_match() {
 
 check_path() {
   [ -n "$1" ] || return 0
-  # Refuse to write through a symlink: the target cannot be judged against the patterns.
-  case "$1" in /*) _full=$1 ;; *) _full="$CWD/$1" ;; esac
-  [ -L "$_full" ] && deny "$1 is a symlink, edit its target directly"
-  _m=$(protected_match "$1")
+  case "$1" in /*) _abs=$1 ;; *) _abs="$CWD/$1" ;; esac
+  # A '..' segment could climb out of a symlinked directory after lexical collapsing: refuse outright.
+  case "/$_abs/" in */../*) deny "$1 contains a '..' segment, use a direct path" ;; esac
+  _canon=$(canon_path "$_abs")
+  # Parent dirs are resolved physically by canon_path; refuse a symlink as the final component
+  # since its target cannot be judged against the patterns.
+  [ -L "$_canon" ] && deny "$1 is a symlink, edit its target directly"
+  _m=$(protected_match "$_canon")
   [ -z "$_m" ] || deny "$1 matches protected path '$_m'"
 }
 
@@ -122,7 +124,7 @@ check_commit() {
   _names=$(git -C "$CWD" diff $_ref --name-only 2>/dev/null)
   while IFS= read -r _n; do
     [ -n "$_n" ] || continue
-    _m=$(protected_match "$_n")
+    _m=$(protected_match "$FAC_ROOT/$_n")
     [ -z "$_m" ] || deny "commit includes $_n which matches protected path '$_m'"
   done <<EOF
 $_names
