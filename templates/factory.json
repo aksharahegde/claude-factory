@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "base_branch": "main",
+  "branch_prefix": "factory/",
+  "spec_dir": "docs/specs",
+  "task_source": { "type": "text" },
+  "commands": {
+    "setup": "",
+    "format": "",
+    "fast_check": "",
+    "lint": "",
+    "typecheck": "",
+    "test_scoped": "",
+    "test_full": "",
+    "build": ""
+  },
+  "protected_paths": [".env*", "**/secrets/**", "*.pem", "*.key"],
+  "high_risk_paths": [],
+  "stop_check": "fast_check",
+  "budgets": { "headless_max_usd": 3, "headless_max_turns": 60 },
+  "parallel_lanes": 3
+}

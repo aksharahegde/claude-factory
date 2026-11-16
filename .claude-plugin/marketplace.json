@@ -1,0 +1,13 @@
+{
+  "name": "factory-local",
+  "description": "Private single-plugin marketplace for the factory plugin.",
+  "owner": { "name": "Akshara Hegde" },
+  "plugins": [
+    {
+      "name": "factory",
+      "description": "Software factory guardrails and bootstrap for Claude Code.",
+      "source": "./",
+      "category": "development"
+    }
+  ]
+}
