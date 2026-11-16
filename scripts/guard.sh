@@ -25,9 +25,39 @@ jq -e . "$CFG" >/dev/null 2>&1 || deny "$CFG is not valid JSON"
 
 hit() { case "$1" in $2) return 0 ;; esac; return 1; }
 
+# canon_path <path>: absolute, lexically normalized (no ., .., //), parent dir resolved physically.
+canon_path() {
+  case "$1" in /*) _in=$1 ;; *) _in="$CWD/$1" ;; esac
+  _out=""
+  _oldifs=$IFS
+  IFS=/
+  set -f
+  for _seg in $_in; do
+    case "$_seg" in
+      ""|.) ;;
+      ..) _out=${_out%/*} ;;
+      *) _out="$_out/$_seg" ;;
+    esac
+  done
+  set +f
+  IFS=$_oldifs
+  _out=${_out:-/}
+  _dir=${_out%/*}
+  if [ -n "$_dir" ] && [ -d "$_dir" ]; then
+    _dir=$(cd "$_dir" && pwd -P) && _out="${_dir%/}/${_out##*/}"
+  fi
+  printf '%s\n' "$_out"
+}
+
+lower() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
+
 # protected_match <path>: print the first protected_paths pattern the path matches.
+# Matching is case-insensitive (macOS default filesystem) and done on the canonical path.
 protected_match() {
-  _p=$1
+  case "$1" in
+    /*) _p=$(canon_path "$1") ;;
+    *) _p=$(canon_path "$FAC_ROOT/$1") ;;
+  esac
   # git reports physical roots (/private/var/...) while tool paths may be logical (/var/...).
   _alt=${FAC_ROOT#/private}
   case "$_p" in
@@ -35,9 +65,10 @@ protected_match() {
     "$_alt"/*) _rel=${_p#"$_alt"/} ;;
     *) _rel=$_p ;;
   esac
+  _rel=$(lower "$_rel")
   _base=${_rel##*/}
   jq -r '(.protected_paths // [])[]' "$CFG" | while IFS= read -r _pat; do
-    _g=$(printf '%s' "$_pat" | sed 's/\*\*/*/g')
+    _g=$(lower "$(printf '%s' "$_pat" | sed 's/\*\*/*/g')")
     if hit "$_rel" "$_g" || hit "/$_rel" "$_g" || hit "$_base" "$_g"; then
       printf '%s\n' "$_pat"
       break
@@ -47,6 +78,9 @@ protected_match() {
 
 check_path() {
   [ -n "$1" ] || return 0
+  # Refuse to write through a symlink: the target cannot be judged against the patterns.
+  case "$1" in /*) _full=$1 ;; *) _full="$CWD/$1" ;; esac
+  [ -L "$_full" ] && deny "$1 is a symlink, edit its target directly"
   _m=$(protected_match "$1")
   [ -z "$_m" ] || deny "$1 matches protected path '$_m'"
 }
