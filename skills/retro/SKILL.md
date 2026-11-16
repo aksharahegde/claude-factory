@@ -35,4 +35,4 @@ For each: the evidence (task keys and the repeated finding), the kind, the exact
 
 ## 4. Apply
 
-Ask per proposal, one at a time: apply, edit, or skip. Write nothing before an explicit yes for that proposal. Never batch-approve. `.claude/factory.json` is a protected path: show the entry and tell the user to add it themselves. After applying, commit each change separately with a Conventional Commit message.
+Ask per proposal, one at a time: apply, edit, or skip. Write nothing before an explicit yes for that proposal. Never batch-approve. `.claude/factory.json` is a protected path: show the entry and tell the user to add it themselves. Reviewer checklist and guard edits land in the plugin files; when retro runs in another repo these sit in the plugin cache and a plugin update overwrites them, so make those two edits in the claude-factory source repo instead. After applying, commit each change separately with a Conventional Commit message.

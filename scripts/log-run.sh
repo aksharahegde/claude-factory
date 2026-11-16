@@ -20,6 +20,8 @@ SPEC_DIR=$(fac_get .spec_dir)
 
 BRANCH=$(git -C "$FAC_ROOT" symbolic-ref --short -q HEAD) || exit 0
 case "$BRANCH" in "$PREFIX"?*) KEY=${BRANCH#"$PREFIX"} ;; *) exit 0 ;; esac
+# Key becomes a file name: no slashes or dot segments.
+case "$KEY" in *[!A-Za-z0-9._-]*|.|..|*..*) echo "factory log-run: unsafe key '$KEY'" >&2; exit 0 ;; esac
 
 SPEC="$FAC_ROOT/$SPEC_DIR/$KEY-spec.md"
 [ -f "$SPEC" ] || exit 0
@@ -29,7 +31,9 @@ SID=$(printf '%s' "$INPUT" | jq -r '.session_id // empty')
 
 OUT="$CLAUDE_PLUGIN_DATA/runs.jsonl"
 mkdir -p "$CLAUDE_PLUGIN_DATA" 2>/dev/null
-if [ -f "$OUT" ] && jq -e --arg s "$SID" 'select(.session_id == $s)' "$OUT" 2>/dev/null | grep -q .; then
+# Fixed-string match on the compact record (jq -c); survives a corrupt line elsewhere in the file.
+SIDJ=$(printf '%s' "$SID" | jq -R .)
+if [ -f "$OUT" ] && grep -qF "\"session_id\":$SIDJ" "$OUT" 2>/dev/null; then
   exit 0
 fi
 
@@ -37,9 +41,12 @@ fi
 TEXT=$(tr -d '\000' < "$SPEC" 2>/dev/null)
 tier=$(printf '%s\n' "$TEXT" | sed -n 's/^Risk tier:[[:space:]]*//p' | head -n 1)
 status=$(printf '%s\n' "$TEXT" | sed -n 's/^Status:[[:space:]]*//p' | head -n 1)
-rework=$(printf '%s\n' "$TEXT" | grep -cE '^[-* ]*Rework [0-9]+:')
+# section <heading>: lines under "## <heading>" up to the next "## ".
+section() { printf '%s\n' "$TEXT" | awk -v h="## $1" '$0 ~ "^## " { on = (index($0, h) == 1) ; next } on'; }
+rework=$(section "Risks" | grep -cE '^[-* ]*Rework [0-9]+:')
 review=$(printf '%s\n' "$TEXT" | grep -E '^Review:' | tail -n 1)
-verify=$(printf '%s\n' "$TEXT" | sed -n 's/^Result:[[:space:]]*//p' | tail -n 1)
+verify=$(section "Verification log" | sed -n 's/^Result:[[:space:]]*//p' | tail -n 1)
+case "$verify" in *\|*) verify="" ;; pass*) verify=pass ;; fail*) verify=fail ;; *) verify="" ;; esac
 common=$(git -C "$FAC_ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)
 repo=$(basename "$(dirname "${common:-$FAC_ROOT/.git}")")
 

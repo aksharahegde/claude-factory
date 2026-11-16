@@ -8,9 +8,7 @@
           {
             "type": "command",
             "command": "sh",
-            "args": [
-              "${CLAUDE_PLUGIN_ROOT}/scripts/guard.sh"
-            ],
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/guard.sh"],
             "timeout": 10,
             "onFailure": "block"
           }
@@ -23,9 +21,7 @@
           {
             "type": "command",
             "command": "sh",
-            "args": [
-              "${CLAUDE_PLUGIN_ROOT}/scripts/check.sh"
-            ],
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/check.sh"],
             "timeout": 300
           }
         ]
@@ -37,9 +33,7 @@
           {
             "type": "command",
             "command": "sh",
-            "args": [
-              "${CLAUDE_PLUGIN_ROOT}/scripts/log-run.sh"
-            ],
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/log-run.sh"],
             "timeout": 10
           }
         ]

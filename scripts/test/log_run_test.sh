@@ -31,11 +31,17 @@ mkrepo() { # mkrepo <dir> <branch>
 }
 
 write_spec() { # write_spec <dir> <key>
+  mkdir -p "$(dirname "$1/docs/specs/$2-spec.md")"
   cat > "$1/docs/specs/$2-spec.md" <<SPEC
 # $2: title
 
 Risk tier: normal
 Status: approved
+
+## Problem
+Result: stray
+Status: stray
+Rework 9: quoted prose outside Risks
 
 ## Risks / open questions
 - Rework 1: missing test -> abc123
@@ -112,6 +118,19 @@ in=$(jq -n --arg cwd "$REPO" '{cwd:$cwd,session_id:"s8"}')
 printf '%s' "$in" | CLAUDE_PLUGIN_DATA="$DATA" PATH="$NOJQ" "$(command -v sh)" "$LOG" >/dev/null 2>&1
 check "jq missing" 0 "$?"
 check "no-op wrote nothing" "$before" "$(lines)"
+
+# Unsafe branch key and placeholder result.
+UNSAFE="$TMP/unsafe"; mkrepo "$UNSAFE" factory/a/b; write_spec "$UNSAFE" a/b
+check "unsafe key exit" 0 "$(run "$UNSAFE" s11)"
+PH="$TMP/ph"; mkrepo "$PH" factory/AIV-4
+printf 'Risk tier: low\n## Verification log\nResult: pass | fail\n' > "$PH/docs/specs/AIV-4-spec.md"
+check "placeholder exit" 0 "$(run "$PH" s12)"
+check "placeholder verify empty" "" "$(tail -n 1 "$OUT" | jq -r .verify_result)"
+check "unsafe key not logged" 0 "$(grep -c 'a/b' "$OUT")"
+# Corrupt line does not defeat dedup.
+printf 'garbage{\n' >> "$OUT"
+n=$(lines); run "$PH" s12 >/dev/null
+check "dedup survives corrupt line" "$n" "$(lines)"
 
 # Criterion 5: malformed input and unwritable data dir never block.
 printf 'not json' | CLAUDE_PLUGIN_DATA="$DATA" sh "$LOG" >/dev/null 2>&1
