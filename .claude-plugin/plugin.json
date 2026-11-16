@@ -1,6 +1,6 @@
 {
   "name": "factory",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Software factory guardrails and bootstrap for Claude Code: protected-path and git guard, fast Stop check, per-project factory.json.",
   "author": { "name": "Akshara Hegde" },
   "dependencies": ["superpowers@claude-plugins-official"]
