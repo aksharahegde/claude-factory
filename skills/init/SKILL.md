@@ -35,6 +35,7 @@ Start from `${CLAUDE_PLUGIN_ROOT}/templates/factory.json`, fill `commands` from 
 Rules:
 
 - `stop_check` names a command that finishes in seconds. If `fast_check` would be slow (large Rust workspace), narrow it to one package and wrap in `nice -n 15` with a job limit when CLAUDE.md asks for it.
+- `teardown` stops anything the test run starts (for example `docker compose down -v`). Fill it when the project has a compose file or long-running dev server; empty otherwise.
 - `test_scoped` must contain `{filter}`. `test_full` stays empty unless the user wants it, and it is for CI only.
 - `protected_paths` always includes `.env*`, `**/secrets/**`, `*.pem`, `*.key`. Add lockfiles of other ecosystems, applied migrations, deploy credentials found in the repo.
 - `high_risk_paths`: propose paths for auth, payments, migrations, crypto, infra, permissions, MCP or agent tool surfaces found by listing top-level directories. Leave empty rather than guess.

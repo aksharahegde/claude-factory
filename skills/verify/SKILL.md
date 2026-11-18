@@ -20,6 +20,8 @@ Read `.claude/factory.json`. Run, from the worktree root, in this order, skippin
 
 Never run `commands.test_full` locally. If the project `CLAUDE.md` forbids the full suite, refuse any Test plan row that would run it and fix the row first.
 
+After the last command, pass or fail, run `commands.teardown` if non-empty (for example `docker compose down -v`) so servers and containers started by the test run do not outlive it. Record its exit in the log. A failing teardown is reported, never hidden.
+
 Run one command at a time (heavy toolchains must not overlap; for example never `cargo` and `nuxi build` together). Capture the exit code and the last 20 lines of output for failures.
 
 ## 2. Coverage check
