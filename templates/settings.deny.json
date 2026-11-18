@@ -6,7 +6,8 @@
       "Read(./**/secrets/**)",
       "Read(./**/*.pem)",
       "Bash(git push --force *)",
-      "Bash(git push -f *)"
+      "Bash(git push -f *)",
+      "Bash(gh api *merge*)"
     ],
     "ask": [
       "Bash(git push *)"
