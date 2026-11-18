@@ -125,6 +125,21 @@ check_push() {
   esac
 }
 
+# check_merge: gh pr merge is allowed only when auto_merge is on and the PR targets develop_branch.
+# ponytail: does not catch `gh api .../merge`, covered by the settings deny template.
+check_merge() {
+  [ "$(fac_get .auto_merge)" = true ] || deny "gh pr merge is blocked (auto_merge is off), merge by hand"
+  _dev=$(fac_get .develop_branch)
+  [ -n "$_dev" ] || deny "gh pr merge needs develop_branch in factory.json"
+  _sel=""
+  for _t in $(printf '%s\n' "$CMD" | grep -Eo 'pr[[:space:]]+merge([[:space:]].*)?$' | head -n 1 | sed 's/[;&|].*//; s/^pr[[:space:]]*merge//'); do
+    case "$_t" in -*) ;; *) _sel=$_t; break ;; esac
+  done
+  _tgt=$(cd "$CWD" && gh pr view ${_sel:+"$_sel"} --json baseRefName -q .baseRefName 2>/dev/null)
+  [ -n "$_tgt" ] || deny "cannot resolve the PR target branch, merge by hand"
+  [ "$_tgt" = "$_dev" ] || deny "gh pr merge only allowed into '$_dev' (PR targets '$_tgt'), a human merges into base"
+}
+
 check_commit() {
   _ref=--cached
   has '[[:space:]]-[a-zA-Z]*a[a-zA-Z]*([[:space:]]|$)|--all' && _ref=HEAD
@@ -144,6 +159,14 @@ EOF
 check_bash() {
   has "$START$GIT"'[[:space:]]+push([[:space:]]|$)' && check_push
   has "$START$GIT"'[[:space:]]+commit([[:space:]]|$)' && check_commit
+  has "${START}gh[[:space:]]+pr[[:space:]]+merge([[:space:]]|$)" && check_merge
+  if has "$START$GIT"'[[:space:]]+merge([[:space:]]|$)'; then
+    _cur=$(git -C "$CWD" branch --show-current 2>/dev/null)
+    case "$_cur" in
+      main|master) deny "git merge while on '$_cur' is blocked" ;;
+      *) [ -n "$_cur" ] && [ "$_cur" = "$(fac_get .base_branch)" ] && deny "git merge while on base '$_cur' is blocked" ;;
+    esac
+  fi
   if ! in_linked_worktree; then
     has "$START$GIT"'[[:space:]]+reset[[:space:]][^;&|]*--hard' && deny "git reset --hard outside a worktree"
     has "$START$GIT"'[[:space:]]+clean[[:space:]][^;&|]*(-[a-zA-Z]*f|--force)' && deny "git clean -f outside a worktree"

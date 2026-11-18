@@ -14,7 +14,7 @@ Run read-only checks from the repo root:
 
 - Stack markers: `package.json` plus a lockfile (`pnpm-lock.yaml`, `yarn.lock`, `package-lock.json`, `bun.lock`), `Cargo.toml`, `pyproject.toml` / `uv.lock` / `requirements.txt`, `go.mod`, `Makefile`, `justfile`. Monorepos: check one level down (`apps/*`, `packages/*`, `crates/*`).
 - Existing `CLAUDE.md` / `README.md`: documented test, lint, build commands and any rule about running tests (for example "never run the full suite", `nice`, job limits). Documented rules win over presets. Copy their flags into the commands.
-- Base branch: `git symbolic-ref --short refs/remotes/origin/HEAD`, else `develop` if it exists, else `main`.
+- Base branch (protected, humans only): `git symbolic-ref --short refs/remotes/origin/HEAD`, else `main`. Develop branch (agents work and merge here): `develop` if it exists (local or `origin/develop`), else propose creating it from base and ask. Set `develop_branch` to `""` and `auto_merge` to `false` if the user declines.
 - Existing `.claude/factory.json`: if present, show a diff against the proposal and ask before changing anything.
 - Task source: AiVyuha MCP tools available means `{"type":"aivyuha","project":"<name>"}`; a GitHub remote means `github`; otherwise `text`.
 

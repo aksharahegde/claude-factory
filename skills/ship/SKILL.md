@@ -1,23 +1,22 @@
 ---
 name: ship
-description: Push the task branch, open the PR with spec link, acceptance checklist and verification log, and write back to the task source. Never merges. Run only when typed.
-disable-model-invocation: true
+description: Push the task branch, open the PR into the develop branch with spec link, acceptance checklist and verification log, review it, merge it when green, and write back to the task source. A PR into the base branch is opened but never merged.
 argument-hint: <task key> [base]
 ---
 
 # factory:ship
 
-Stage 6 of 6. Output: a PR and a task comment. Gate 2 (merge) is the human's.
+Stage 6 of 6. Output: a merged PR on `develop_branch` (or an open PR on `base_branch`) and a task comment. Autonomous: no human gate when the target is `develop_branch`. Merging into `base_branch` is the human's.
 
 ## 1. Preconditions (stop if any fails)
 
 - Spec exists with the review line from `factory:review` and a verification run with `Result: pass`.
-- `git status` clean on `<branch_prefix><key>`. The current branch is not the base.
-- Base: argument 2, else `Base:` in the spec, else `base_branch`.
+- `git status` clean on `<branch_prefix><key>`. The current branch is neither `base_branch` nor `develop_branch`.
+- Target: argument 2, else `Base:` in the spec, else `develop_branch`, else `base_branch`.
 
 ## 2. Push and PR
 
-Follow the `git-pr` skill steps (stage by name, push with `-u`, `gh pr create --base <base>`), but with this body instead of its template. Build it from the spec file, do not paraphrase:
+Follow the `git-pr` skill steps (stage by name, push with `-u`, `gh pr create --base <target>`), but with this body instead of its template. Build it from the spec file, do not paraphrase:
 
 ```
 ## Summary
@@ -42,22 +41,28 @@ Risk tier: <tier>    Rework loops: <n>
 
 A criterion that is not satisfied is `- [ ]` with a reason; do not tick it to make the PR look complete. Title: Conventional Commit style, key in parentheses, for example `feat(chat): add X (AIV-123)`.
 
-Never push to the base branch, never force-push, never run `gh pr merge`.
+Never push to `base_branch`, never force-push.
 
-## 3. Write back
+## 3. Review and merge (target is `develop_branch` only)
+
+Skip to step 4 when the target is `base_branch` or `auto_merge` is false: report the PR URL and stop, a human merges.
+
+1. Review the PR itself: `gh pr diff <n>` against the spec, plus `gh pr checks <n> --watch`. Post the outcome as a PR comment (`gh pr comment`): checks result, "no blocking findings" or the findings. The `factory:review` verdict is the independent review; do not re-litigate it, only catch what changed since.
+2. Merge only when all hold: checks green (or the repo has none), `factory:review` clean, risk tier is not `high`, PR has no merge conflicts. Then `gh pr merge <n> --squash --delete-branch`.
+3. Any condition fails: do not merge. Tier `high` or conflicts or failing checks: leave the PR open, comment why, tell the user. Fixable (conflict, failing check): one fix attempt through `factory:build` then `factory:verify`, push, re-check. One retry only, then stop and ask.
+
+The guard blocks `gh pr merge` unless `auto_merge` is true and the PR targets `develop_branch`.
+
+## 4. Write back
 
 | Source | Action |
 | --- | --- |
-| aivyuha | `tasks_comment` with the PR URL. Leave the status in progress until merge. |
-| github | `gh issue comment N` with the PR URL |
+| aivyuha | Merged: `tasks_complete` with a comment stating what was done, what changed, how it was verified (commands and exit codes from the log), the PR URL and anything left open. Not merged: `tasks_comment` with the PR URL, status stays in progress. Never close with `tasks_update`. |
+| github | `gh issue comment N` with the PR URL (merge closes it via `Closes #N` only on the default branch, so close it by hand if the target is not default) |
 | text | none |
 
-## 4. Cleanup marker
+## 5. Cleanup
 
-Remove the Stop-hook marker in the worktree: `rm -f .claude/factory/active`.
+`rm -f .claude/factory/active` in the worktree. After a merge: `git worktree remove <path>`, `git branch -D <branch>` locally, `git fetch --prune`. Local cleanup runs through `close-pr` only if the user asks.
 
-## 5. After the human merges
-
-When the user says the PR is merged: run `close-pr` only if they ask for local cleanup. For aivyuha call `tasks_complete` with a comment stating what was done, what changed, how it was verified (commands and exit codes from the log) and anything left open. Never close with `tasks_update`. Remove the worktree (`git worktree remove <path>`).
-
-Return the PR URL.
+Return the PR URL and the merge state.

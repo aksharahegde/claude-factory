@@ -2,7 +2,7 @@
 
 Risk tier: low | normal | high
 Source: <task url or id>
-Base: <branch the PR targets>
+Base: <source and PR target branch: develop_branch unless the user named another>
 Branch: <branch_prefix><key>
 Status: draft | approved
 

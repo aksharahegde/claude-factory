@@ -32,4 +32,4 @@ Blocking or important findings: return to `factory:build` with the list (fix, ad
 
 ## 5. Done
 
-Clean review: append `Review: <date>, <n> loops, no blocking findings` to the spec, commit it, and name the next step, `/factory:ship <key>`. AI review never replaces the human merge.
+Clean review: append `Review: <date>, <n> loops, no blocking findings` to the spec, commit it, and name the next step, `/factory:ship <key>`. On a PR into `develop_branch` this review is the gate for the autonomous merge in `/factory:ship`. A PR into `base_branch` still needs a human.

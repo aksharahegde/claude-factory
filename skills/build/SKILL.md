@@ -16,7 +16,7 @@ Stage 3 of 6. Input: `<spec_dir>/<key>-spec.md` with `Status: approved` (or tier
 
 ## 2. Isolate
 
-If the current directory is already the worktree for `<branch_prefix><key>` (the session was started with `claude -w`), stay. Otherwise invoke `superpowers:using-git-worktrees` to create one from `Base:` in the spec (not from the current branch unless it is the base). Branch name: `<branch_prefix><key>`.
+If the current directory is already the worktree for `<branch_prefix><key>` (the session was started with `claude -w`), stay. Otherwise invoke `superpowers:using-git-worktrees` to create one from `Base:` in the spec, which is `develop_branch` unless the user named another source branch. Never branch from `base_branch` or from the current branch by default. Fetch first (`git fetch origin <base-of-spec>`) and branch from `origin/<Base:>`. Branch name: `<branch_prefix><key>`.
 
 In the worktree:
 
