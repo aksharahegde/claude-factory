@@ -17,7 +17,7 @@ git -C "$REPO" init -q -b feat
 git -C "$REPO" config user.email t@t
 git -C "$REPO" config user.name t
 cp "$here/../../templates/factory.json" "$REPO/.claude/factory.json"
-jq '.base_branch = "develop"' "$REPO/.claude/factory.json" > "$REPO/f.tmp" && mv "$REPO/f.tmp" "$REPO/.claude/factory.json"
+jq '.base_branch = "main" | .develop_branch = "develop" | .auto_merge = true' "$REPO/.claude/factory.json" > "$REPO/f.tmp" && mv "$REPO/f.tmp" "$REPO/.claude/factory.json"
 echo hi > "$REPO/a.txt"
 git -C "$REPO" add -A && git -C "$REPO" commit -qm init
 
@@ -69,7 +69,7 @@ run "push -f"              2 "$GUARD" "$REPO" Bash  "git push -f origin feat"
 run "push -uf combined"    2 "$GUARD" "$REPO" Bash  "git push -uf origin feat"
 run "push force-with-lease" 2 "$GUARD" "$REPO" Bash "git push --force-with-lease origin feat"
 run "push +refspec"        2 "$GUARD" "$REPO" Bash  "git push origin +feat"
-run "push to base"         2 "$GUARD" "$REPO" Bash  "git push origin develop"
+run "push to base"         2 "$GUARD" "$REPO" Bash  "git push origin main"
 run "push HEAD:main"       2 "$GUARD" "$REPO" Bash  "git push origin HEAD:main"
 run "push with -C flag"    2 "$GUARD" "$REPO" Bash  "git -C $REPO push -f"
 run "reset hard"           2 "$GUARD" "$REPO" Bash  "git reset --hard HEAD~1"
@@ -94,6 +94,8 @@ git -C "$REPO" reset -q conf.txt && rm -f "$REPO/conf.txt"
 run "edit normal file"     0 "$GUARD" "$REPO" Edit  "$REPO/src/main.rs"
 run "git status"           0 "$GUARD" "$REPO" Bash  "git status"
 run "push feature branch"  0 "$GUARD" "$REPO" Bash  "git push -u origin feat"
+run "push to develop"      0 "$GUARD" "$REPO" Bash  "git push origin develop"
+run "push HEAD:develop"    0 "$GUARD" "$REPO" Bash  "git push origin HEAD:develop"
 run "push follow-tags"     0 "$GUARD" "$REPO" Bash  "git push --follow-tags origin feat"
 run "commit msg mentions push main" 0 "$GUARD" "$REPO" Bash "git commit --allow-empty -m 'do not push main'"
 run "rm relative"          0 "$GUARD" "$REPO" Bash  "rm -rf build"
@@ -102,9 +104,32 @@ run "no factory.json: .env" 0 "$GUARD" "$PLAIN" Edit "$PLAIN/.env"
 run "no factory.json: force" 0 "$GUARD" "$PLAIN" Bash "git push --force"
 
 # Push while on base branch
-git -C "$REPO" checkout -q -b develop
+git -C "$REPO" checkout -q -b main
 run "bare push on base"    2 "$GUARD" "$REPO" Bash  "git push"
+run "git merge on base"    2 "$GUARD" "$REPO" Bash  "git merge feat"
+git -C "$REPO" checkout -q -b develop
+run "bare push on develop" 0 "$GUARD" "$REPO" Bash  "git push"
+run "git merge on develop" 0 "$GUARD" "$REPO" Bash  "git merge feat"
 git -C "$REPO" checkout -q feat
+
+# gh pr merge: fake gh reports the PR target in $FAKE_GH_BASE.
+mkdir -p "$TMP/bin"
+printf '#!/bin/sh\n[ -n "$FAKE_GH_BASE" ] && echo "$FAKE_GH_BASE" || exit 1\n' > "$TMP/bin/gh"
+chmod +x "$TMP/bin/gh"
+PATH="$TMP/bin:$PATH"
+export FAKE_GH_BASE=develop
+run "merge PR into develop" 0 "$GUARD" "$REPO" Bash "gh pr merge 5 --squash --delete-branch"
+run "merge current-branch PR" 0 "$GUARD" "$REPO" Bash "gh pr merge --squash"
+FAKE_GH_BASE=main
+run "merge PR into base"    2 "$GUARD" "$REPO" Bash "gh pr merge 5 --squash"
+FAKE_GH_BASE=
+run "merge unresolvable PR" 2 "$GUARD" "$REPO" Bash "gh pr merge 5"
+FAKE_GH_BASE=develop
+jq '.auto_merge = false' "$REPO/.claude/factory.json" > "$REPO/f.tmp" && mv "$REPO/f.tmp" "$REPO/.claude/factory.json"
+run "merge with auto_merge off" 2 "$GUARD" "$REPO" Bash "gh pr merge 5"
+jq '.auto_merge = true | .develop_branch = ""' "$REPO/.claude/factory.json" > "$REPO/f.tmp" && mv "$REPO/f.tmp" "$REPO/.claude/factory.json"
+run "merge without develop_branch" 2 "$GUARD" "$REPO" Bash "gh pr merge 5"
+jq '.develop_branch = "develop"' "$REPO/.claude/factory.json" > "$REPO/f.tmp" && mv "$REPO/f.tmp" "$REPO/.claude/factory.json"
 
 # Linked worktree allows reset --hard
 git -C "$REPO" worktree add -q "$TMP/wt" -b wtbranch
