@@ -1,6 +1,8 @@
 {
   "version": 1,
   "base_branch": "main",
+  "develop_branch": "develop",
+  "auto_merge": true,
   "branch_prefix": "factory/",
   "spec_dir": "docs/specs",
   "task_source": {
