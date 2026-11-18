@@ -16,7 +16,8 @@
     "typecheck": "",
     "test_scoped": "",
     "test_full": "",
-    "build": ""
+    "build": "",
+    "teardown": ""
   },
   "protected_paths": [
     ".env*",

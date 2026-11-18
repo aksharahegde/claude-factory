@@ -63,6 +63,14 @@ The guard blocks `gh pr merge` unless `auto_merge` is true and the PR targets `d
 
 ## 5. Cleanup
 
-`rm -f .claude/factory/active` in the worktree. After a merge: `git worktree remove <path>`, `git branch -D <branch>` locally, `git fetch --prune`. Local cleanup runs through `close-pr` only if the user asks.
+Run in this order, from the task worktree until step 3. Do each step even when the merge did not happen, except 3 to 5, which need a merge.
 
-Return the PR URL and the merge state.
+1. Bring services down: run `commands.teardown` if non-empty. Then verify nothing from this worktree is still running: `docker ps --filter "label=com.docker.compose.project.working_dir=<worktree path>"` is empty (when docker exists), and no process has the worktree as cwd (`lsof +D <worktree path>` style check on listening dev servers). Stop leftovers (`docker compose down -v`, kill the pid). Report any that you could not stop.
+2. `rm -f .claude/factory/active`.
+3. Leave the worktree: `cd` to the main checkout (first path of `git worktree list`).
+4. `git worktree remove <path>`, `git branch -D <branch>`, `git fetch --prune`.
+5. `git checkout <develop_branch>` and `git pull --ff-only`. If the PR targeted `base_branch` (unmerged), keep the worktree and branch, only do 1 and 2.
+
+Local cleanup of other branches runs through `close-pr` only if the user asks.
+
+Return the PR URL, the merge state and the final checked-out branch.
