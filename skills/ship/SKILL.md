@@ -67,7 +67,16 @@ Runs only after the PR is merged. Confirm first: `gh pr view <n> --json state -q
 
 Run in this order, from the task worktree:
 
-1. Bring services down: run `commands.teardown` if non-empty. Then verify nothing from this worktree is still running: `docker ps --filter "label=com.docker.compose.project.working_dir=<worktree path>"` is empty (when docker exists), and no process has the worktree as cwd (`lsof +D <worktree path>` style check on listening dev servers). Stop leftovers (`docker compose down -v`, kill the pid). Report any that you could not stop.
+1. Bring services down and reclaim storage. Skip the docker parts when `docker` is absent.
+   1. Resolve the compose project name `<proj>` before anything is removed: `docker ps -a --filter "label=com.docker.compose.project.working_dir=<worktree path>" --format '{{.Label "com.docker.compose.project"}}' | sort -u`. Empty result: fall back to the worktree directory name lowercased with characters outside `[a-z0-9_-]` removed (or `COMPOSE_PROJECT_NAME` from the worktree `.env`).
+   2. Run `commands.teardown` if non-empty.
+   3. Run `docker compose -p <proj> down --volumes --rmi local --remove-orphans` from the worktree (removes containers, networks, named and anonymous volumes, locally built images). Never `--rmi all`, which would delete shared pulled images.
+   4. Sweep leftovers scoped to `<proj>` only, never a global prune:
+      - Volumes: `docker volume ls -q --filter "label=com.docker.compose.project=<proj>"`, plus volumes created by setup or hooks named `<proj>_*`; `docker volume rm` each. A volume still in use is reported, not forced.
+      - Images: `docker image ls --format '{{.Repository}}:{{.Tag}} {{.ID}}'` filtered to repositories starting with `<proj>-` or `<proj>_`, plus images labelled `com.docker.compose.project=<proj>`; `docker image rm` each. Dangling layers from this branch's builds: `docker image prune -f --filter "label=com.docker.compose.project=<proj>"`.
+      - Stopped containers and networks: `docker ps -aq --filter "label=com.docker.compose.project=<proj>"` and `docker network ls -q --filter "label=com.docker.compose.project=<proj>"`; remove each.
+   5. Verify: `docker ps -a`, `docker volume ls` and `docker image ls` filtered to `<proj>` are all empty, and no process has the worktree as cwd (`lsof +D <worktree path>` style check on listening dev servers). Kill the pid of any leftover server. Report any resource that could not be removed, with its name, instead of hiding it.
+   6. Record `Reclaimed: <n> volumes, <n> images` in the report. Resources of other projects and branches are never touched.
 2. `rm -f .claude/factory/active`.
 3. Leave the worktree: `cd` to the main checkout (first path of `git worktree list`).
 4. `git worktree remove <path>`, `git branch -D <branch>`, `git fetch --prune`.
