@@ -31,6 +31,14 @@ Follow `superpowers:test-driven-development` for each Task in order:
 2. Write the minimum code, run again, see it pass.
 3. Commit with a Conventional Commit message. One logical change per commit.
 
+Bug-fix tasks, before the first Task:
+
+1. Build a red-capable feedback loop: one fast, deterministic, agent-runnable command that asserts the exact reported symptom and goes red on this bug (failing test, curl script, fixture replay, bisect harness). Run it once. No hypothesising before it exists; if it cannot be built, stop and list what was tried.
+2. Minimise the repro until every remaining element is load-bearing.
+3. Write 3 to 5 ranked, falsifiable hypotheses ("if X is the cause, changing Y fixes it"), then probe one variable at a time. Tag every debug log `[DEBUG-<4 hex>]` and grep the tag out before committing.
+4. Put the regression test at a seam that exercises the real bug pattern. If no such seam exists, record that in the spec's Risks section.
+5. Name the confirmed root cause in the commit message.
+
 Project rules from `CLAUDE.md` win: scoped tests only, `nice` and job limits, version bump manifests, no full suite. Use the exact scoped commands from the spec; never run `commands.test_full`.
 
 Parallel tasks: only those the spec marks `[parallel]`. Dispatch one implementer subagent per task with worktree isolation based on the task branch (`superpowers:dispatching-parallel-agents`), then merge their branches sequentially into the task branch and re-run the scoped tests once on the merged result.

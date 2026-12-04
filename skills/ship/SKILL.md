@@ -35,6 +35,10 @@ Risk tier: <tier>    Rework loops: <n>
 | --- | --- |
 | `<command>` | 0 |
 
+## Merge danger
+Door: <one-way or two-way>. One-way means migrations, data deletes, API or contract changes, anything hard to roll back.
+Blast radius: <one word>. <consumers or flows affected, or none>
+
 ## Notes
 <open questions from the spec, or none>
 ```
