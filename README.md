@@ -1,39 +1,307 @@
 # factory
 
-Private Claude Code plugin that gives any repo deterministic guardrails and a bootstrap command. Plan: `ai-life/docs/specs/software-factory-plan.md`.
+A Claude Code plugin that turns a repository into a small software factory: a deterministic guardrail layer plus a six-stage pipeline that takes a task from intake to a merged pull request, with a human gate only where it matters.
 
-## What it does
+Version 0.3.0 · requires Claude Code plugin support · all hooks no-op unless the repo opts in.
 
-- `PreToolUse` guard (`scripts/guard.sh`): blocks edits to `protected_paths`, force pushes, pushes and `git merge` on the base branch, `gh pr merge` unless `auto_merge` is on and the PR targets `develop_branch`, `git reset --hard` / `git clean -f` outside a worktree, `rm -rf` on absolute or home paths, `curl | sh`, and commits that stage protected files or secret-looking content. Fails closed on a broken config.
-- `Stop` check (`scripts/check.sh`): while `.claude/factory/active` exists, runs `commands[stop_check]` from the project config and blocks the turn on failure.
-- `/factory:init`: detects the stack and proposes `.claude/factory.json`, deny rules and ignore lines. Writes only after approval.
+## Contents
 
-- Pipeline skills, one per stage, handoff via the spec file: `/factory:intake` (AiVyuha key, GitHub issue or text), `spec` (Gate 1), `build` (worktree + TDD), `verify` (commands + exit codes into the spec), `review` (`spec-reviewer` agent + `/code-review`, max 2 rework loops), `ship` (PR into `develop_branch` with spec link, AC checklist, verification log, then self-review and merge when checks and review are green; tier `high` or a base-branch PR is left for a human).
+- [Why](#why)
+- [Architecture](#architecture)
+- [Repository layout](#repository-layout)
+- [The pipeline](#the-pipeline)
+- [Available commands](#available-commands)
+- [Configuration](#configuration)
+- [Guardrails](#guardrails)
+- [Run log and retro](#run-log-and-retro)
+- [Install](#install)
+- [Quickstart](#quickstart)
+- [Testing](#testing)
+- [Troubleshooting](#troubleshooting)
+- [Changelog](#changelog)
 
-## Branch model
+## Why
 
-- `base_branch` (for example `main`): protected. No direct push, no local merge, no agent merge. Humans merge `develop` into it via PR.
-- `develop_branch` (for example `develop`): agents work freely. Worktrees and task branches are cut from it unless the user names another source branch. PRs target it and are merged by the agent.
-- `auto_merge`: `true` enables autonomous merge into `develop_branch`. Set `false` (or `develop_branch` to `""`) to restore human-only merging.
+Agent runs fail in predictable ways: edits to secrets and deploy files, force-pushes, direct pushes to `main`, unbounded rework loops, and "done" claims with no evidence. `factory` addresses those with three ideas:
 
-- Run log (`scripts/log-run.sh`, `SessionEnd`): on a session ending on `<branch_prefix><key>` with a spec file, appends one JSON line to `${CLAUDE_PLUGIN_DATA}/runs.jsonl`: `ts, repo, key, tier, spec_status, rework_loops` (count of `Rework <n>:` lines under `## Risks / open questions`), `review_line, verify_result` (last `Result:` in the Verification log, normalised to `pass`, `fail` or empty), `session_id`. One line per session id; always exits 0, errors go to stderr. Needs `jq` and `CLAUDE_PLUGIN_DATA`.
-- `/factory:retro [N]`: groups the log by task key (last line per task), analyzes the last N tasks (default 10), needs at least 5 tasks, proposes at most 3 changes (`CLAUDE.md` rule, `protected_paths`/`high_risk_paths` entry, reviewer checklist line, guard pattern) and writes each only after you approve it.
+1. **Guardrails before autonomy.** A `PreToolUse` hook blocks dangerous tool calls; a `Stop` hook keeps the agent honest; neither runs in repos that have not opted in.
+2. **The spec is the contract.** Intake, build, verify, review and ship all read the same `<spec_dir>/<key>-spec.md` file, not the conversation. That is what makes clearing context between stages safe.
+3. **Evidence over claims.** `verify` records every command and exit code in the spec; `ship` refuses to merge without a passing verification run and a clean independent review.
 
-Both guard scripts exit 0 immediately when the repo has no `.claude/factory.json`, so enabling the plugin elsewhere costs nothing. Requires `jq`.
+## Architecture
 
-## Install (local)
+Three hooks, four scripts, eight skills, one read-only reviewer agent.
 
+```mermaid
+flowchart LR
+    T["Claude tool call<br/>Bash · Edit · Write · NotebookEdit"] --> P{"PreToolUse<br/>guard.sh"}
+    P -->|allow| X["tool executes"]
+    P -->|"exit 2 + reason"| BL["blocked"]
+    E["Turn ends"] --> C{"Stop<br/>check.sh"}
+    C -->|"no .claude/factory/active"| OK["turn ends"]
+    C -->|"active + stop_check green"| OK
+    C -->|"active + red · max 8 blocks"| K["keep working"]
+    Q["Session ends"] --> L["SessionEnd<br/>log-run.sh → runs.jsonl"]
 ```
+
+| Component | Path | Role |
+| --- | --- | --- |
+| Plugin manifest | `.claude-plugin/plugin.json` | Name, version, author, `superpowers` dependency |
+| Marketplace | `.claude-plugin/marketplace.json` | Private single-plugin marketplace (`factory-local`) |
+| Hooks | `hooks/hooks.json` | Registers `PreToolUse`, `Stop`, `SessionEnd` |
+| Guard | `scripts/guard.sh` | Blocks protected paths, force-push, base-branch pushes/merges, unsafe commands, secret-looking commits |
+| Stop check | `scripts/check.sh` | Runs `commands[stop_check]` while a factory run is active |
+| Run log | `scripts/log-run.sh` | Appends one JSON line per session to `runs.jsonl` |
+| Shared helpers | `scripts/lib.sh` | Repo-root resolution, config reads, hook cwd |
+| Skills | `skills/*/SKILL.md` | `init`, `intake`, `spec`, `build`, `verify`, `review`, `ship`, `retro` |
+| Reviewer agent | `agents/spec-reviewer.md` | Read-only diff-vs-spec review (`sonnet`) |
+| Templates | `templates/factory.json`, `templates/settings.deny.json` | Per-repo config and deny-rule starting points |
+
+The guard and stop check are regex/sh based on purpose: the guard is a fast first layer, and the `permissions.deny` rules from the settings template are the second. The guard fails closed when `jq` is missing in a factory-enabled repo, and no-ops elsewhere.
+
+## Repository layout
+
+```text
+claude-factory/
+├── .claude-plugin/
+│   ├── marketplace.json
+│   └── plugin.json
+├── agents/
+│   └── spec-reviewer.md        # read-only diff-vs-spec reviewer
+├── hooks/
+│   └── hooks.json              # PreToolUse · Stop · SessionEnd
+├── scripts/
+│   ├── guard.sh                # PreToolUse guard
+│   ├── check.sh                # Stop check
+│   ├── log-run.sh              # SessionEnd run log
+│   ├── lib.sh                  # shared POSIX-sh helpers
+│   └── test/
+│       ├── guard_test.sh
+│       └── log_run_test.sh
+├── skills/
+│   ├── init/SKILL.md           # bootstrap a repo
+│   ├── intake/SKILL.md         # stage 1
+│   ├── spec/
+│   │   ├── SKILL.md            # stage 2
+│   │   └── spec-template.md
+│   ├── build/SKILL.md          # stage 3
+│   ├── verify/SKILL.md         # stage 4
+│   ├── review/SKILL.md         # stage 5
+│   ├── ship/SKILL.md           # stage 6
+│   └── retro/SKILL.md          # optional
+├── templates/
+│   ├── factory.json
+│   └── settings.deny.json
+├── CHANGELOG.md
+└── README.md
+```
+
+## The pipeline
+
+```mermaid
+flowchart TD
+    I["/factory:init<br/>detect stack · propose factory.json"] --> A
+    A["/factory:intake<br/>AiVyuha · GitHub · text"] --> S["/factory:spec<br/>one-file spec · risk tier"]
+    S --> G1{"Gate 1<br/>human approval"}
+    G1 -->|change / reject| S
+    G1 -->|approve| B["/factory:build<br/>worktree + TDD"]
+    B --> V["/factory:verify<br/>format · lint · typecheck · scoped tests"]
+    V -->|fail| B
+    V -->|pass| R["/factory:review<br/>spec-reviewer + /code-review"]
+    R -->|findings · max 2 loops| B
+    R -->|clean| H["/factory:ship<br/>PR → develop · merge when green"]
+    H --> T["/factory:retro [N]<br/>runs.jsonl → ≤3 proposals"]
+```
+
+| Stage | Input | Output |
+| --- | --- | --- |
+| 1. intake | AiVyuha key, GitHub issue, or free text | Normalized task; source marked in progress |
+| 2. spec | Normalized task | `<spec_dir>/<key>-spec.md` with acceptance criteria, test plan, risk tier; stops at Gate 1 |
+| 3. build | Approved spec | Commits on `<branch_prefix><key>` in a worktree, TDD per task |
+| 4. verify | Built branch | Filled `## Verification log`: every command, exit code, criterion coverage |
+| 5. review | Verified branch | Independent verdict in the spec; at most 2 rework loops |
+| 6. ship | Reviewed branch | PR into `develop_branch`, merge when checks + review are green, cleanup, task write-back |
+| retro | `runs.jsonl` | At most 3 evidence-backed guardrail proposals |
+
+### Branch model
+
+```mermaid
+flowchart LR
+    M["base_branch (main)<br/>protected · humans only"] -->|"human PR"| D
+    D["develop_branch (develop)<br/>agents work and merge here"] -->|"cut worktree"| W["branch_prefix + key<br/>factory/&lt;key&gt;"]
+    W -->|"PR · auto-merge when green"| D
+```
+
+- `base_branch` is protected: no direct push, no local merge, no agent merge. Humans merge `develop` into it.
+- `develop_branch` is where agents branch from and merge back. Set `auto_merge: false` (or `develop_branch: ""`) to require human merges.
+- A PR that targets the base branch is opened but never merged by the plugin. High-risk tiers (`high`) also stop at an open PR.
+
+### Gates and loops
+
+- **Gate 1 (spec approval):** required for `normal` and `high` tiers. `low` tier is written and shown but may proceed without explicit approval.
+- **Verification loop:** a failing command or uncovered acceptance criterion sends the run back to build; no merge until `Result: pass`.
+- **Review loop:** blocking or important findings return to build, then verify, then review again. Maximum 2 loops; after that the run stops and asks.
+
+## Available commands
+
+| Command | Arguments | Stage | What it does |
+| --- | --- | --- | --- |
+| `/factory:init` | — | Bootstrap | Detects stack, proposes `.claude/factory.json`, deny rules, `.worktreeinclude`, ignore lines, and a `CLAUDE.md` commands section. Writes only after approval. |
+| `/factory:intake` | `<AIV-123 \| gh#45 \| free text>` | 1/6 | Normalizes the task, marks it in progress in the source, and hands off to spec. |
+| `/factory:spec` | `<key>` (or empty after intake) | 2/6 | Researches read-only, drafts the one-file spec, proposes a risk tier, stops at Gate 1. |
+| `/factory:build` | `<key>` | 3/6 | Creates an isolated worktree from the spec's base, runs setup, creates `.claude/factory/active`, implements via TDD. |
+| `/factory:verify` | `<key>` | 4/6 | Runs format, lint, typecheck, build and scoped tests in order; logs exit codes; checks every criterion has a passing test. |
+| `/factory:review` | `<key>` | 5/6 | Runs the read-only `spec-reviewer` and `/code-review` in parallel, adds `/security-review` on `high`, triages findings, loops at most twice. |
+| `/factory:ship` | `<key> [base]` | 6/6 | Pushes, opens a PR into `develop` with spec link, acceptance checklist, verification log and merge-danger note; reviews the PR, squash-merges when green, cleans up Docker and the worktree, writes back to the task. |
+| `/factory:retro` | `[N]` (default 10) | Optional | Groups the run log by task, finds repeated rework patterns, proposes at most 3 guardrail changes, writes nothing without per-change approval. |
+
+## Configuration
+
+Every repo opts in with `.claude/factory.json`. Without it all hooks immediately exit 0.
+
+| Key | Default (template) | Meaning |
+| --- | --- | --- |
+| `version` | `1` | Config schema version |
+| `base_branch` | `main` | Protected branch: humans only |
+| `develop_branch` | `develop` | Agents branch from and PR into this |
+| `auto_merge` | `true` | Allow the agent to squash-merge green PRs into `develop_branch` |
+| `branch_prefix` | `factory/` | Task branch prefix; branch is `<prefix><key>` |
+| `spec_dir` | `docs/specs` | Where `<key>-spec.md` lives |
+| `task_source.type` | `text` | `aivyuha`, `github`, or `text` |
+| `task_source.project` | — | AiVyuha project name, when used |
+| `commands.setup` | `""` | One-time worktree setup (empty = not applicable) |
+| `commands.format` | `""` | Format check command |
+| `commands.fast_check` | `""` | Seconds-long check used by the Stop hook |
+| `commands.lint` | `""` | Lint command |
+| `commands.typecheck` | `""` | Typecheck command |
+| `commands.test_scoped` | `""` | Must contain `{filter}`; used per test-plan row |
+| `commands.test_full` | `""` | CI only; never run locally by the pipeline |
+| `commands.build` | `""` | Build command |
+| `commands.teardown` | `""` | Stops services started by tests (e.g. `docker compose down -v --rmi local`) |
+| `protected_paths` | `.env*`, `**/secrets/**`, `*.pem`, `*.key`, `.claude/factory.json`, `.claude/settings*.json` | Any edit or commit touching these is blocked |
+| `high_risk_paths` | `[]` | Paths that force risk tier `high` when changed |
+| `stop_check` | `fast_check` | Name of the command the Stop hook runs |
+| `parallel_lanes` | `3` | Maximum concurrent worktrees under `.claude/worktrees/` |
+| `budgets.headless_max_usd` / `headless_max_turns` | `3` / `60` | Reserved; present in the template but not enforced by any skill or script yet |
+
+Example:
+
+```json
+{
+  "version": 1,
+  "base_branch": "main",
+  "develop_branch": "develop",
+  "auto_merge": true,
+  "branch_prefix": "factory/",
+  "spec_dir": "docs/specs",
+  "task_source": { "type": "github" },
+  "commands": {
+    "setup": "pnpm install --frozen-lockfile",
+    "format": "pnpm format:check",
+    "fast_check": "pnpm -s tsc --noEmit",
+    "lint": "pnpm lint",
+    "typecheck": "pnpm typecheck",
+    "test_scoped": "pnpm test {filter}",
+    "test_full": "",
+    "build": "pnpm build",
+    "teardown": ""
+  },
+  "protected_paths": [".env*", "**/secrets/**", "*.pem", "*.key"],
+  "high_risk_paths": ["src/auth/**", "migrations/**"],
+  "stop_check": "fast_check",
+  "parallel_lanes": 3
+}
+```
+
+`/factory:init` fills this from detection plus the project's `CLAUDE.md`/`README.md`, then shows the proposal before writing.
+
+## Guardrails
+
+| Guarded action | Rule |
+| --- | --- |
+| Edit/Write a protected path | Blocked; paths are canonicalized, case-insensitive, symlinks and `..` segments refused |
+| `git push --force` / `-f` | Blocked |
+| Push to or while on `main`, `master`, or `base_branch` | Blocked; open a PR instead |
+| `git merge` on a base branch | Blocked |
+| `gh pr merge` | Allowed only when `auto_merge` is true **and** the PR targets `develop_branch` |
+| `git reset --hard`, `git clean -f` outside a linked worktree | Blocked |
+| `rm -rf` on an absolute or home path | Blocked |
+| `curl`/`wget` piped into a shell | Blocked |
+| Commits staging protected files or secret-looking content | Blocked (`AKIA…`, private-key headers, `sk-…`) |
+| Missing or invalid `.claude/factory.json` in an enabled repo | Fails closed |
+
+The Stop hook runs `commands[stop_check]` on every turn while `.claude/factory/active` exists, blocks up to 8 consecutive times with the output tail, and clears its counter on success. The template's `settings.deny.json` adds a second layer (`permissions.deny` for `.env`, secrets, `.pem`, force-push, `gh api *merge*`) plus an `ask` rule for `git push`.
+
+## Run log and retro
+
+`scripts/log-run.sh` fires on `SessionEnd`. When the session ends on `<branch_prefix><key>` with a matching spec file, it appends one JSON line to `${CLAUDE_PLUGIN_DATA}/runs.jsonl`:
+
+```json
+{"ts":"…","repo":"…","key":"AIV-123","tier":"normal","spec_status":"approved","rework_loops":1,"review_line":"Review: …, no blocking findings","verify_result":"pass","session_id":"…"}
+```
+
+- One line per session id; duplicates are skipped.
+- Never blocks: always exits 0, errors go to stderr.
+- Requires `jq` and `CLAUDE_PLUGIN_DATA`.
+
+`/factory:retro [N]` groups lines by `repo` + `key` (last line wins), analyzes the most recent `N` tasks (default 10), needs at least 5, and proposes at most 3 changes of these kinds: a `CLAUDE.md` rule, a `protected_paths`/`high_risk_paths` entry, a reviewer checklist line, or a guard pattern. Every proposal needs evidence from at least 2 tasks and explicit per-change approval.
+
+## Install
+
+Local marketplace install, from a clone of this repo:
+
+```bash
 claude plugin marketplace add /path/to/claude-factory
 claude plugin install factory@factory-local
 ```
 
-Enable it per trusted repo: `factory.json` commands run from hooks.
+Enable it per repository. Because `factory.json` commands run from hooks, only enable the plugin in repos you trust. `factory` depends on `superpowers@claude-plugins-official`; stages also reference the `git-pr`, `/code-review`, `/security-review` and `dep-vuln-scan` flows where available.
 
-## Test
+**Requirements**
 
+| Need | Why |
+| --- | --- |
+| `jq` | Both hooks parse config and hook input with it |
+| `git` | Worktrees, branch checks, guard |
+| `gh` | GitHub task source, PR creation and merge (optional for text/AiVyuha sources) |
+| `docker` | Only for the post-merge compose cleanup (optional; skipped when absent) |
+| AiVyuha MCP | Only for the AiVyuha task source (optional) |
+
+## Quickstart
+
+```text
+/factory:init                       # detect stack, approve factory.json + deny rules
+/factory:intake gh#45              # normalize the task, mark it in progress
+/factory:spec                       # draft spec, approve at Gate 1
+/clear
+/factory:build DEMO-1               # isolated worktree, TDD
+/factory:verify DEMO-1              # log commands + exit codes
+/factory:review DEMO-1              # independent review, ≤2 rework loops
+/clear
+/factory:ship DEMO-1                # PR into develop, merge when green, cleanup
 ```
+
+`/factory:spec` names the key (for example `gh-45`); use that key for the later stages. After enough runs, `/factory:retro` turns repeated findings into guardrail changes.
+
+## Testing
+
+```bash
 sh scripts/test/guard_test.sh
 sh scripts/test/log_run_test.sh
 claude plugin validate --strict .
 ```
+
+The tests exercise the guard's path- and command-matching (including symlinks, `..`, case differences and `/private` aliases) and the run-log parser without touching a real repo.
+
+## Troubleshooting
+
+- **Nothing happens in a repo.** Expected: without `.claude/factory.json` every hook exits 0. Run `/factory:init`.
+- **`factory guard: jq is not installed`.** Hooks fail closed in factory-enabled repos. Install `jq`.
+- **Stop hook never blocks.** It only runs while `.claude/factory/active` exists (created by `/factory:build`) and `stop_check` is non-empty.
+- **`/factory:ship` leaves the worktree in place.** Cleanup runs only after the PR is confirmed `MERGED`; open, base-branch and high-tier PRs defer it intentionally.
+- **Retro says "No run log yet".** `CLAUDE_PLUGIN_DATA` is unset or `runs.jsonl` does not exist.
+- **Merge blocked by the guard.** `auto_merge` must be `true` and the PR must target `develop_branch`; base-branch merges are for humans.
+
+## Changelog
+
+See [CHANGELOG.md](CHANGELOG.md).
