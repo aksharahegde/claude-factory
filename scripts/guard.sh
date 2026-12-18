@@ -120,6 +120,7 @@ ALL=""
 NL='
 '
 SPLIT_AWK="$(dirname "$0")/split.awk"
+SECRET_SCAN="$(dirname "$0")/secret-scan.sh"
 has() { printf '%s\n' "$CMD" | grep -Eq -- "$1"; }
 
 in_linked_worktree() {
@@ -198,7 +199,8 @@ check_merge() {
 check_commit() {
   _ref=--cached
   has '[[:space:]]-[a-zA-Z]*a[a-zA-Z]*([[:space:]]|$)|--all' && _ref=HEAD
-  _names=$(git -C "$CWD" diff $_ref --name-only 2>/dev/null)
+  git -C "$CWD" rev-parse -q --verify HEAD >/dev/null 2>&1 || _ref=--cached
+  _names=$(git -C "$CWD" diff $_ref --name-only 2>/dev/null) || deny "cannot read the diff, commit blocked"
   while IFS= read -r _n; do
     [ -n "$_n" ] || continue
     _m=$(protected_match "$FAC_ROOT/$_n")
@@ -206,9 +208,9 @@ check_commit() {
   done <<EOF
 $_names
 EOF
-  if git -C "$CWD" diff $_ref -U0 2>/dev/null | grep -E '^\+' | grep -Eq 'AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|sk-[A-Za-z0-9_-]{20,}'; then
-    deny "commit contains something that looks like a secret"
-  fi
+  _mode=--staged
+  [ "$_ref" = HEAD ] && _mode=--head
+  (cd "$CWD" && sh "$SECRET_SCAN" "$_mode") >/dev/null 2>&1 || deny "commit contains something that looks like a secret (or the scan failed)"
 }
 
 # rm_target_inside_root <word>: success only when the target resolves strictly inside the repo root.

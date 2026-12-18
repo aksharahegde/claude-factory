@@ -76,11 +76,14 @@ claude-factory/
 │   ├── split.awk               # command splitter used by the guard
 │   ├── check.sh                # Stop check
 │   ├── trust.sh                # records trusted factory.json hash (user-run)
+│   ├── secret-scan.sh          # secret patterns over a staged or HEAD diff
+│   ├── install-hooks.sh        # installs the git pre-commit secret scan
 │   ├── log-run.sh              # SessionEnd run log
 │   ├── lib.sh                  # shared POSIX-sh helpers
 │   └── test/
 │       ├── guard_test.sh
-│       └── log_run_test.sh
+│       ├── log_run_test.sh
+│       └── secret_scan_test.sh
 ├── skills/
 │   ├── init/SKILL.md           # bootstrap a repo
 │   ├── intake/SKILL.md         # stage 1
@@ -233,7 +236,7 @@ Example:
 | `git reset --hard`, `git clean -f` outside a linked worktree | Blocked |
 | Recursive `rm` whose target resolves outside the repo root (absolute, `~`, `..`, `.`, `$VAR`) | Blocked |
 | `curl`/`wget` piped into a shell or interpreter, or run via `bash <(curl ...)` | Blocked |
-| Commits staging protected files or secret-looking content | Blocked (`AKIA…`, private-key headers, `sk-…`) |
+| Commits staging protected files or secret-looking content | Blocked by `scripts/secret-scan.sh` (AWS, GitHub, Slack, Google, Stripe keys, JWTs, private-key headers, `sk-…`; plus `gitleaks` when installed). The same scan runs as a git `pre-commit` hook installed by `scripts/install-hooks.sh`, so it applies however `git commit` is invoked. A failed diff read blocks the commit |
 | Missing or invalid `.claude/factory.json` in an enabled repo | Fails closed |
 
 The Stop hook runs `commands[stop_check]` on every turn while `.claude/factory/active` exists, blocks up to 8 consecutive times with the output tail, and clears its counter on success. The template's `settings.deny.json` adds a second layer (`permissions.deny` for `.env`, secrets, `.pem`, force-push, `gh api *merge*`) plus an `ask` rule for `git push`.
@@ -294,6 +297,7 @@ Enable it per repository. Because `factory.json` commands run from hooks, only e
 ```bash
 sh scripts/test/guard_test.sh
 sh scripts/test/log_run_test.sh
+sh scripts/test/secret_scan_test.sh
 claude plugin validate --strict .
 ```
 

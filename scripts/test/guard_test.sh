@@ -211,6 +211,27 @@ git -C "$REPO" add conf.txt
 run "commit AWS key"       2 "$GUARD" "$REPO" Bash  "git commit -m add"
 git -C "$REPO" reset -q conf.txt && rm -f "$REPO/conf.txt"
 
+# Commit with other secret shapes
+secret_case() { # secret_case <name> <content>
+  printf '%s\n' "$2" > "$REPO/conf.txt"
+  git -C "$REPO" add conf.txt
+  run "$1" 2 "$GUARD" "$REPO" Bash "git commit -m add"
+  git -C "$REPO" reset -q conf.txt && rm -f "$REPO/conf.txt"
+}
+secret_case "commit GitHub token"  "k=$(printf 'ghp_%s' aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa)"
+secret_case "commit fine-grained PAT" "k=$(printf 'github_pat_%s' AAAAAAAAAAAAAAAAAAAAAAAAAA)"
+secret_case "commit Slack token"   "k=$(printf 'xox%s' b-1234567890-abcdef)"
+secret_case "commit JWT"           "k=$(printf 'eyJ%s.eyJ%s.%s' abcdefghijk abcdefghijk abcdefghijk)"
+secret_case "commit Stripe key"    "k=$(printf 'sk_%s' live_aaaaaaaaaaaaaaaaaaaaaaaa)"
+printf 'k=%s%s\n' "AKIA" "ABCDEFGHIJKLMNOP" > "$REPO/conf.txt"
+git -C "$REPO" add conf.txt
+run "commit secret in bash -c" 2 "$GUARD" "$REPO" Bash 'bash -c "git commit -m add"'
+git -C "$REPO" reset -q conf.txt && rm -f "$REPO/conf.txt"
+printf 'k=%s%s\n' "AKIA" "ABCDEFGHIJKLMNOP" >> "$REPO/a.txt"
+run "commit -am with secret" 2 "$GUARD" "$REPO" Bash "git commit -am add"
+git -C "$REPO" checkout -q a.txt
+run "commit clean"           0 "$GUARD" "$REPO" Bash "git commit --allow-empty -m add"
+
 # Allows
 run "edit normal file"     0 "$GUARD" "$REPO" Edit  "$REPO/src/main.rs"
 run "git status"           0 "$GUARD" "$REPO" Bash  "git status"

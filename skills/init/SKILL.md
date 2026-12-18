@@ -49,6 +49,7 @@ Show the user, in one message:
 3. `.worktreeinclude` with gitignored files worktrees need (for example `.env.local`), only if such files exist.
 4. `.gitignore` lines for `.claude/worktrees/` and `.claude/factory/` if missing.
 5. A short "Commands" section for `CLAUDE.md`, only if the project has none.
+6. A git `pre-commit` secret scan: `sh "${CLAUDE_PLUGIN_ROOT}/scripts/install-hooks.sh"` (never overwrites a hook it does not manage; uses `gitleaks` too when installed).
 
 Say what each item does in one line. Ask: apply all, apply some, or edit first.
 
