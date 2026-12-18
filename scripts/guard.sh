@@ -108,6 +108,7 @@ check_path() {
   # Parent dirs are resolved physically by canon_path; refuse a symlink as the final component
   # since its target cannot be judged against the patterns.
   [ -L "$_canon" ] && deny "$1 is a symlink, edit its target directly"
+  case "$_canon" in */trusted.json) [ "$_key" = protected_paths ] && deny "the trust store is not writable by the agent" ;; esac
   _m=$(protected_match "$_canon" "$_key")
   [ -z "$_m" ] || deny "$1 matches protected path '$_m'"
 }
@@ -303,6 +304,7 @@ word_protected() {
     _wm=$(protected_match "$_wa" read_protected_paths)
     [ -z "$_wm" ] || deny "$_wc matches read-protected path '$_wm'"
     if [ "$2" = 1 ]; then
+      case "$_wc" in trusted.json|*/trusted.json) deny "the trust store is not writable by the agent" ;; esac
       _wm=$(protected_match "$_wa")
       [ -z "$_wm" ] || deny "$_wc matches protected path '$_wm'"
     fi
@@ -340,6 +342,7 @@ check_segment() {
     has "$START$GIT"'[[:space:]]+reset[[:space:]][^;&|]*--hard' && deny "git reset --hard outside a worktree"
     has "$START$GIT"'[[:space:]]+clean[[:space:]][^;&|]*(-[a-zA-Z]*f|--force)' && deny "git clean -f outside a worktree"
   fi
+  has '(^|[[:space:]])([^[:space:]]*/)?trust\.sh([[:space:]]|$)' && deny "trust.sh is run by the user (use the ! prefix), not the agent"
   has '(^|[[:space:]])([^[:space:]]*/)?rm([[:space:]]|$)' && check_rm
   return 0
 }

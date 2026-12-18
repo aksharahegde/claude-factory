@@ -23,3 +23,28 @@ fac_input_cwd() {
   _c=$(printf '%s' "$INPUT" | jq -r '.cwd // empty')
   printf '%s\n' "${_c:-$PWD}"
 }
+
+# fac_repo_key <root>: stable key for a repo across its worktrees (parent of the git common dir).
+fac_repo_key() {
+  _gc=$(git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || _gc=""
+  if [ -n "$_gc" ]; then dirname "$_gc"; else printf '%s\n' "$1"; fi
+}
+
+# fac_hash <file>: sha256 of a file, empty when no tool is available.
+fac_hash() {
+  if command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 < "$1" | cut -d' ' -f1
+  elif command -v sha256sum >/dev/null 2>&1; then
+    sha256sum < "$1" | cut -d' ' -f1
+  fi
+}
+
+# fac_trusted <root>: success only when factory.json matches the hash recorded by scripts/trust.sh.
+# The store lives in CLAUDE_PLUGIN_DATA, outside the repo, so a checkout cannot vouch for itself.
+fac_trusted() {
+  [ -n "${CLAUDE_PLUGIN_DATA:-}" ] && [ -f "$CLAUDE_PLUGIN_DATA/trusted.json" ] || return 1
+  _th=$(fac_hash "$1/.claude/factory.json")
+  [ -n "$_th" ] || return 1
+  _tk=$(fac_repo_key "$1")
+  [ "$(jq -r --arg k "$_tk" '.[$k] // empty' "$CLAUDE_PLUGIN_DATA/trusted.json" 2>/dev/null)" = "$_th" ]
+}

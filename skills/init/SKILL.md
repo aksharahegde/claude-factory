@@ -57,5 +57,6 @@ Say what each item does in one line. Ask: apply all, apply some, or edit first.
 After approval, write exactly what was approved. Validate: `jq -e . .claude/factory.json` and the same for `.claude/settings.json`. Report the files written. Remind the user:
 
 - Enable the plugin for this repo only if they trust the repo, since `factory.json` commands run from hooks.
+- The Stop check stays off until the user records trust: run `/factory:trust` after reviewing `.claude/factory.json`, and again after any change to it.
 - The Stop check only fires while `.claude/factory/active` exists (created by the build stage).
 - Global deny rules in `~/.claude/settings.json` are the user's call; the template is the same file.

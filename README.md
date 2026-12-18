@@ -50,7 +50,8 @@ flowchart LR
 | Marketplace | `.claude-plugin/marketplace.json` | Private single-plugin marketplace (`factory-local`) |
 | Hooks | `hooks/hooks.json` | Registers `PreToolUse`, `Stop`, `SessionEnd` |
 | Guard | `scripts/guard.sh`, `scripts/split.awk` | Blocks protected paths, force-push, base-branch pushes/merges, unsafe commands, secret-looking commits |
-| Stop check | `scripts/check.sh` | Runs `commands[stop_check]` while a factory run is active |
+| Stop check | `scripts/check.sh` | Runs `commands[stop_check]` while a factory run is active and `factory.json` is trusted |
+| Trust | `scripts/trust.sh` | Records the sha256 of `factory.json` outside the repo (`${CLAUDE_PLUGIN_DATA}/trusted.json`); user-run only |
 | Run log | `scripts/log-run.sh` | Appends one JSON line per session to `runs.jsonl` |
 | Shared helpers | `scripts/lib.sh` | Repo-root resolution, config reads, hook cwd |
 | Skills | `skills/*/SKILL.md` | `init`, `intake`, `spec`, `build`, `verify`, `review`, `ship`, `retro` |
@@ -74,6 +75,7 @@ claude-factory/
 │   ├── guard.sh                # PreToolUse guard
 │   ├── split.awk               # command splitter used by the guard
 │   ├── check.sh                # Stop check
+│   ├── trust.sh                # records trusted factory.json hash (user-run)
 │   ├── log-run.sh              # SessionEnd run log
 │   ├── lib.sh                  # shared POSIX-sh helpers
 │   └── test/
@@ -89,7 +91,8 @@ claude-factory/
 │   ├── verify/SKILL.md         # stage 4
 │   ├── review/SKILL.md         # stage 5
 │   ├── ship/SKILL.md           # stage 6
-│   └── retro/SKILL.md          # optional
+│   ├── retro/SKILL.md          # optional
+│   └── trust/SKILL.md          # /factory:trust
 ├── templates/
 │   ├── factory.json
 │   └── settings.deny.json
@@ -147,6 +150,7 @@ flowchart LR
 
 | Command | Arguments | Stage | What it does |
 | --- | --- | --- | --- |
+| `/factory:trust` | — | Setup | Shows what the Stop hook will execute and tells the user to record the `factory.json` hash with `! sh "${CLAUDE_PLUGIN_ROOT}/scripts/trust.sh"`. The agent cannot run it. |
 | `/factory:init` | — | Bootstrap | Detects stack, proposes `.claude/factory.json`, deny rules, `.worktreeinclude`, ignore lines, and a `CLAUDE.md` commands section. Writes only after approval. |
 | `/factory:intake` | `<AIV-123 \| gh#45 \| free text>` | 1/6 | Normalizes the task, marks it in progress in the source, and hands off to spec. |
 | `/factory:spec` | `<key>` (or empty after intake) | 2/6 | Researches read-only, drafts the one-file spec, proposes a risk tier, stops at Gate 1. |
@@ -299,7 +303,7 @@ The tests exercise the guard's path- and command-matching (including symlinks, `
 
 - **Nothing happens in a repo.** Expected: without `.claude/factory.json` every hook exits 0. Run `/factory:init`.
 - **`factory guard: jq is not installed`.** Hooks fail closed in factory-enabled repos. Install `jq`.
-- **Stop hook never blocks.** It only runs while `.claude/factory/active` exists (created by `/factory:build`) and `stop_check` is non-empty.
+- **Stop hook never blocks.** It only runs while an untracked `.claude/factory/active` exists (created by `/factory:build`), `stop_check` is non-empty, and `.claude/factory.json` is trusted. Run `/factory:trust` after reviewing the file, and again after every change to it.
 - **`/factory:ship` leaves the worktree in place.** Cleanup runs only after the PR is confirmed `MERGED`; open, base-branch and high-tier PRs defer it intentionally.
 - **Retro says "No run log yet".** `CLAUDE_PLUGIN_DATA` is unset or `runs.jsonl` does not exist.
 - **Merge blocked by the guard.** `auto_merge` must be `true` and the PR must target `develop_branch`; base-branch merges are for humans.

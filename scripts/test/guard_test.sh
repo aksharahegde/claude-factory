@@ -192,6 +192,13 @@ run "bash stderr redirect"  0 "$GUARD" "$REPO" Bash  "ls 2>&1"
 run "commit msg mentions pem" 0 "$GUARD" "$REPO" Bash "git commit --allow-empty -m 'rotate server.pem'"
 rm -f "$REPO/.env"
 
+# Trust store and trust.sh are not agent-reachable
+run "agent runs trust.sh"   2 "$GUARD" "$REPO" Bash  "sh scripts/trust.sh"
+run "agent runs trust.sh abs" 2 "$GUARD" "$REPO" Bash "sh /x/scripts/trust.sh $REPO"
+run "agent writes trust store" 2 "$GUARD" "$REPO" Bash "echo {} > trusted.json"
+run "agent edits trust store" 2 "$GUARD" "$REPO" Write "$TMP/plugin-data/trusted.json"
+run "agent reads trust store" 0 "$GUARD" "$REPO" Read  "$TMP/plugin-data/trusted.json"
+
 # Commit with staged .pem
 echo k > "$REPO/server.pem"
 git -C "$REPO" add server.pem
@@ -279,13 +286,29 @@ runcheck() { # <name> <expected> <cwd>
   rc=$?
   [ "$rc" -eq "$2" ] || { echo "FAIL: $1 (expected $2, got $rc)"; fail=$((fail + 1)); }
 }
+TRUST="$here/../trust.sh"
+export CLAUDE_PLUGIN_DATA="$TMP/plugin-data"
 jq '.commands.fast_check = "echo broken >&2; exit 1"' "$REPO/.claude/factory.json" > "$REPO/f.tmp" && mv "$REPO/f.tmp" "$REPO/.claude/factory.json"
 runcheck "stop: no marker, failing check" 0 "$REPO"
 mkdir -p "$REPO/.claude/factory" && : > "$REPO/.claude/factory/active"
-runcheck "stop: marker, failing check"    2 "$REPO"
+runcheck "stop: marker, untrusted config" 0 "$REPO"
+sh "$TRUST" "$REPO" >/dev/null 2>&1
+runcheck "stop: marker, trusted, failing check" 2 "$REPO"
+jq '.commands.fast_check = "echo changed >&2; exit 1"' "$REPO/.claude/factory.json" > "$REPO/f.tmp" && mv "$REPO/f.tmp" "$REPO/.claude/factory.json"
+runcheck "stop: config edited after trust" 0 "$REPO"
+sh "$TRUST" "$REPO" >/dev/null 2>&1
+runcheck "stop: re-trusted config"        2 "$REPO"
+git -C "$REPO" add -f .claude/factory/active
+runcheck "stop: tracked marker ignored"   0 "$REPO"
+git -C "$REPO" rm -q --cached .claude/factory/active
+rm -rf "$CLAUDE_PLUGIN_DATA"
+runcheck "stop: no trust store"           0 "$REPO"
+sh "$TRUST" "$REPO" >/dev/null 2>&1
 jq '.commands.fast_check = "true"' "$REPO/.claude/factory.json" > "$REPO/f.tmp" && mv "$REPO/f.tmp" "$REPO/.claude/factory.json"
+sh "$TRUST" "$REPO" >/dev/null 2>&1
 runcheck "stop: marker, passing check"    0 "$REPO"
 jq '.commands.fast_check = ""' "$REPO/.claude/factory.json" > "$REPO/f.tmp" && mv "$REPO/f.tmp" "$REPO/.claude/factory.json"
+sh "$TRUST" "$REPO" >/dev/null 2>&1
 runcheck "stop: marker, empty command"    0 "$REPO"
 runcheck "stop: no factory.json"          0 "$PLAIN"
 
