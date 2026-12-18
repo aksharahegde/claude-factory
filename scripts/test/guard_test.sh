@@ -303,6 +303,39 @@ jq '.develop_branch = "develop"' "$REPO/.claude/factory.json" > "$REPO/f.tmp" &&
 git -C "$REPO" worktree add -q "$TMP/wt" -b wtbranch
 run "reset hard in worktree" 0 "$GUARD" "$TMP/wt" Bash "git reset --hard HEAD"
 
+# Config validation and fail-open paths
+cp "$REPO/.claude/factory.json" "$TMP/factory.good"
+jq '.base_branch = "x|y"' "$TMP/factory.good" > "$REPO/.claude/factory.json"
+run "bad base_branch"        2 "$GUARD" "$REPO" Bash  "git status"
+jq '.branch_prefix = "a b"' "$TMP/factory.good" > "$REPO/.claude/factory.json"
+run "bad branch_prefix"      2 "$GUARD" "$REPO" Bash  "git status"
+jq '.protected_paths += ["$(touch x)"]' "$TMP/factory.good" > "$REPO/.claude/factory.json"
+run "bad protected path"     2 "$GUARD" "$REPO" Bash  "git status"
+jq '.develop_branch = ""' "$TMP/factory.good" > "$REPO/.claude/factory.json"
+run "empty develop_branch ok" 0 "$GUARD" "$REPO" Bash "git status"
+cp "$TMP/factory.good" "$REPO/.claude/factory.json"
+
+NOGIT="$TMP/nogit"
+mkdir -p "$NOGIT/.claude" "$NOGIT/sub/deep"
+cp "$TMP/factory.good" "$NOGIT/.claude/factory.json"
+run "non-git ancestor config" 2 "$GUARD" "$NOGIT/sub/deep" Edit "$NOGIT/.env"
+run "non-git ancestor, normal" 0 "$GUARD" "$NOGIT/sub/deep" Edit "$NOGIT/src/a.txt"
+
+NOJQ="$TMP/nojq"
+mkdir -p "$NOJQ"
+for _t in dirname cat tr git grep sed awk head cut mktemp; do
+  _p=$(command -v "$_t") && ln -s "$_p" "$NOJQ/$_t"
+done
+runnojq() { # runnojq <name> <expected> <cwd>
+  total=$((total + 1))
+  (cd "$3" && printf '{"cwd":"%s","tool_name":"Bash","tool_input":{"command":"git status"}}' "$3" | PATH="$NOJQ" CLAUDE_PROJECT_DIR= /bin/sh "$GUARD" >/dev/null 2>&1)
+  rc=$?
+  [ "$rc" -eq "$2" ] || { echo "FAIL: $1 (expected $2, got $rc)"; fail=$((fail + 1)); }
+}
+runnojq "no jq, enabled repo"       2 "$REPO"
+runnojq "no jq, nested cwd"         2 "$NOGIT/sub/deep"
+runnojq "no jq, plain repo"         0 "$PLAIN"
+
 # Stop check
 runcheck() { # <name> <expected> <cwd>
   total=$((total + 1))

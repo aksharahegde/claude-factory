@@ -10,6 +10,19 @@ fac_root() {
       return 0
     fi
   done
+  fac_find_up "$1"
+}
+
+# fac_find_up <dir>: nearest ancestor of <dir> (or <dir> itself) holding .claude/factory.json.
+fac_find_up() {
+  _fd=$1
+  while [ -n "$_fd" ] && [ "$_fd" != / ]; do
+    if [ -f "$_fd/.claude/factory.json" ]; then
+      printf '%s\n' "$_fd"
+      return 0
+    fi
+    _fd=${_fd%/*}
+  done
   return 1
 }
 

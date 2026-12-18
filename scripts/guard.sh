@@ -14,7 +14,8 @@ INPUT=$(cat)
 
 if ! command -v jq >/dev/null 2>&1; then
   # Cannot parse input. Fail closed only for factory-enabled projects.
-  [ -f "${CLAUDE_PROJECT_DIR:-/nonexistent}/.claude/factory.json" ] && deny "jq is not installed"
+  fac_find_up "$PWD" >/dev/null && deny "jq is not installed"
+  fac_find_up "${CLAUDE_PROJECT_DIR:-}" >/dev/null && deny "jq is not installed"
   exit 0
 fi
 
@@ -22,6 +23,15 @@ CWD=$(fac_input_cwd)
 FAC_ROOT=$(fac_root "$CWD") || exit 0
 CFG="$FAC_ROOT/.claude/factory.json"
 jq -e . "$CFG" >/dev/null 2>&1 || deny "$CFG is not valid JSON"
+
+# Config values feed regexes and case patterns: accept only plain names and globs.
+for _k in base_branch develop_branch branch_prefix; do
+  _v=$(jq -r --arg k "$_k" '.[$k] // "" | tostring' "$CFG")
+  case "$_v" in *[!A-Za-z0-9._/-]*) deny "$CFG: $_k contains unsupported characters" ;; esac
+done
+if jq -r '(.protected_paths // [])[], (.read_protected_paths // [])[]' "$CFG" | grep -Eq '[$;&|()<>`[:space:]]'; then
+  deny "$CFG: protected_paths entries contain unsupported characters"
+fi
 
 hit() { case "$1" in $2) return 0 ;; esac; return 1; }
 
@@ -208,7 +218,7 @@ check_commit() {
   done <<EOF
 $_names
 EOF
-  (cd "$CWD" && sh "$SECRET_SCAN" --head) >/dev/null 2>&1 || deny "commit contains something that looks like a secret (or the scan failed)"
+  (cd "$CWD" && sh "$SECRET_SCAN" --staged && sh "$SECRET_SCAN" --head) >/dev/null 2>&1 || deny "commit contains something that looks like a secret (or the scan failed)"
 }
 
 # rm_target_inside_root <word>: success only when the target resolves strictly inside the repo root.
