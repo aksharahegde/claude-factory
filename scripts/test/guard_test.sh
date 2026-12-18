@@ -107,6 +107,29 @@ msg
 EOF
 git push origin main"
 
+# Second-round bypasses: wrapper options, expansion differentials, stdin shells, symlinks
+mkdir -p "$TMP/outside" && ln -s "$TMP/outside" "$REPO/outl"
+run "sudo -u rm"            2 "$GUARD" "$REPO" Bash  "sudo -u root rm -rf /usr/x"
+run "nice -n rm"            2 "$GUARD" "$REPO" Bash  "nice -n 5 rm -rf /usr/x"
+run "timeout rm"            2 "$GUARD" "$REPO" Bash  "timeout 5 rm -rf /usr/x"
+run "xargs rm"              2 "$GUARD" "$REPO" Bash  "echo x | xargs rm -rf /usr/x"
+run "rm subst target"       2 "$GUARD" "$REPO" Bash  'rm -rf $(echo /)'
+run "rm backtick target"    2 "$GUARD" "$REPO" Bash  'rm -rf `echo /`'
+run "rm ~user"              2 "$GUARD" "$REPO" Bash  "rm -rf ~root"
+run "rm brace expansion"    2 "$GUARD" "$REPO" Bash  "rm -rf {/usr,build}"
+run "rm glob dotdot"        2 "$GUARD" "$REPO" Bash  "rm -rf ../*"
+run "rm glob then dotdot"   2 "$GUARD" "$REPO" Bash  "rm -rf */.."
+run "rm symlink slash"      2 "$GUARD" "$REPO" Bash  "rm -rf outl/"
+run "bash heredoc stdin"    2 "$GUARD" "$REPO" Bash  "bash <<'EOF'
+git push origin main
+EOF"
+run "bash here-string"      2 "$GUARD" "$REPO" Bash  'bash <<< "git push -f"'
+run "pipe into sh"          2 "$GUARD" "$REPO" Bash  'echo "git push -f" | sh'
+run "bare sh -s"            2 "$GUARD" "$REPO" Bash  "sh -s"
+run "source stdin"          2 "$GUARD" "$REPO" Bash  'source /dev/stdin <<< "git push -f"'
+run "control char record"   2 "$GUARD" "$REPO" Bash  "$(printf 'echo a\034 b')"
+rm -f "$REPO/outl"
+
 # Commit with staged .pem
 echo k > "$REPO/server.pem"
 git -C "$REPO" add server.pem
@@ -141,6 +164,10 @@ EOF
 run "rm -rf nested relative" 0 "$GUARD" "$REPO" Bash "rm -rf build/out"
 run "rm non-recursive abs"  0 "$GUARD" "$REPO" Bash  "rm /tmp/x.txt"
 run "push feature in sh -c" 0 "$GUARD" "$REPO" Bash  'sh -c "git push -u origin feat"'
+run "sh script file"        0 "$GUARD" "$REPO" Bash  "sh scripts/run.sh"
+run "bash --version"        0 "$GUARD" "$REPO" Bash  "bash --version"
+run "sudo -n git status"    0 "$GUARD" "$REPO" Bash  "sudo -n git status"
+run "rm -rf glob inside"    0 "$GUARD" "$REPO" Bash  "rm -rf build/*"
 run "no factory.json: .env" 0 "$GUARD" "$PLAIN" Edit "$PLAIN/.env"
 run "no factory.json: force" 0 "$GUARD" "$PLAIN" Bash "git push --force"
 

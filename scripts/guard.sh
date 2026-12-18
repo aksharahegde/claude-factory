@@ -201,9 +201,13 @@ rm_target_inside_root() {
     '$HOME'|'$HOME/'*) _a="$_home${_a#\$HOME}" ;;
     '${HOME}'|'${HOME}/'*) _a="$_home${_a#\$\{HOME\}}" ;;
   esac
-  case "$_a" in *'$'*|*'`'*) return 1 ;; esac
+  case "$_a" in "~"*|*'$'*|*'`'*|*'{'*|*'}'*) return 1 ;; esac
+  case "$_a" in *[*?[]*) case "$_a" in *..*) return 1 ;; esac ;; esac
   case "$_a" in /*) ;; *) _a="$CWD/$_a" ;; esac
   _c=$(canon_path "$_a")
+  if [ -d "$_c" ]; then
+    _c=$(cd "$_c" 2>/dev/null && pwd -P) || return 1
+  fi
   _alt=${FAC_ROOT#/private}
   case "$_c" in
     "$FAC_ROOT"|"$_alt") return 1 ;;
@@ -216,10 +220,13 @@ check_rm() {
   _rr=0
   _rt=""
   _rend=0
-  _rfirst=1
+  _rfound=0
   set -f
   for _rw in $CMD; do
-    if [ "$_rfirst" = 1 ]; then _rfirst=0; continue; fi
+    if [ "$_rfound" = 0 ]; then
+      case "$_rw" in rm|*/rm) _rfound=1 ;; esac
+      continue
+    fi
     if [ "$_rend" = 0 ]; then
       case "$_rw" in
         --) _rend=1; continue ;;
@@ -254,13 +261,16 @@ check_segment() {
     has "$START$GIT"'[[:space:]]+reset[[:space:]][^;&|]*--hard' && deny "git reset --hard outside a worktree"
     has "$START$GIT"'[[:space:]]+clean[[:space:]][^;&|]*(-[a-zA-Z]*f|--force)' && deny "git clean -f outside a worktree"
   fi
-  has '^rm([[:space:]]|$)' && check_rm
+  has '(^|[[:space:]])(/[^[:space:]]*/)?rm([[:space:]]|$)' && check_rm
   return 0
 }
 
 check_bash() {
   command -v awk >/dev/null 2>&1 || deny "awk is not installed"
   _orig=$CMD
+  if printf '%s' "$CMD" | LC_ALL=C grep -q "$(printf '[\001\002\034]')"; then
+    deny "command contains reserved control characters"
+  fi
   has '(curl|wget)[^|;&]*\|[[:space:]]*(sudo[[:space:]]+)?(sh|bash|zsh|dash|ksh|python[0-9.]*|perl|ruby|node)([[:space:]]|$)' \
     && deny "piping a download into a shell or interpreter"
   has '(^|[[:space:];&|(])(sh|bash|zsh|dash|ksh|source|\.)[[:space:]]+<\([[:space:]]*(curl|wget)' \

@@ -76,9 +76,13 @@ function process(   i, b, k, base, out, p) {
   while (i <= nw) {
     if (WD[i] ~ /^[A-Za-z_][A-Za-z0-9_]*=/) { i++; continue }
     b = WD[i]; sub(/^.*\//, "", b)
-    if (b ~ /^(env|command|sudo|doas|nohup|time|exec|builtin|nice)$/) {
+    if (b ~ /^(env|command|sudo|doas|nohup|time|exec|builtin|nice|timeout)$/) {
       i++
-      while (i <= nw && (WD[i] ~ /^-/ || WD[i] ~ /^[A-Za-z_][A-Za-z0-9_]*=/)) i++
+      while (i <= nw && (WD[i] ~ /^-/ || WD[i] ~ /^[A-Za-z_][A-Za-z0-9_]*=/)) {
+        if ((b ~ /^(sudo|doas)$/ && WD[i] ~ /^-[ugCDhpRTU]$/) || (b == "nice" && WD[i] == "-n") || (b == "env" && WD[i] ~ /^-[uCS]$/) || (b == "timeout" && WD[i] ~ /^-[sk]$/)) i++
+        i++
+      }
+      if (b == "timeout") i++
       continue
     }
     break
@@ -89,9 +93,16 @@ function process(   i, b, k, base, out, p) {
   for (k = i + 1; k <= nw; k++) out = out " " WD[k]
   print "S|" out
   if (base ~ /^(bash|sh|zsh|dash|ksh)$/) {
+    cseen = 0; aseen = 0
     for (k = i + 1; k <= nw; k++) {
-      if (WD[k] ~ /^-[A-Za-z]*c[A-Za-z]*$/) { if (k + 1 <= nw) emitw(RW[k + 1]); break }
+      if (WD[k] ~ /^-[A-Za-z]*c[A-Za-z]*$/) { cseen = 1; if (k + 1 <= nw) emitw(RW[k + 1]); break }
+      if (WD[k] ~ /^[0-9]*(<|>|>>|<<<)$/) { k++; continue }
+      if (WD[k] ~ /^[<>]/) continue
+      if (WD[k] ~ /^--(version|help)$/ || WD[k] !~ /^-/) aseen = 1
     }
+    if (!cseen && !aseen) { print "E|shell reading commands from stdin"; bad = 1 }
+  } else if (base == "source" || base == ".") {
+    if (WD[i + 1] ~ /^\/(dev\/(stdin|fd\/)|proc\/self\/fd\/)/) { print "E|source from stdin"; bad = 1 }
   } else if (base == "eval") {
     p = ""
     for (k = i + 1; k <= nw; k++) p = p (k > i + 1 ? " " : "") RW[k]
@@ -105,11 +116,13 @@ function endseg() {
   nw = 0
 }
 
+function addsub() { w = w "$SUBST"; r = r "$SUBST"; inw = 1 }
+
 function substitution(open_at, skip,   k) {
   k = find_close(s, open_at + skip)
   if (!k) { print "E|unterminated substitution"; bad = 1; return n + 1 }
   emitw(substr(s, open_at + skip, k - open_at - skip))
-  inw = 1
+  addsub()
   return k + 1
 }
 
@@ -133,7 +146,7 @@ function substitution(open_at, skip,   k) {
       if (c == "`") {
         k = find_tick(s, i + 1)
         if (!k) { print "E|unterminated backtick"; bad = 1; break }
-        emitw(substr(s, i + 1, k - i - 1)); inw = 1; i = k + 1; continue
+        emitw(substr(s, i + 1, k - i - 1)); addsub(); i = k + 1; continue
       }
       add(c); i++; continue
     }
@@ -147,7 +160,7 @@ function substitution(open_at, skip,   k) {
     if (c == "`") {
       k = find_tick(s, i + 1)
       if (!k) { print "E|unterminated backtick"; bad = 1; break }
-      emitw(substr(s, i + 1, k - i - 1)); inw = 1; i = k + 1; continue
+      emitw(substr(s, i + 1, k - i - 1)); addsub(); i = k + 1; continue
     }
     if (c == "<" && nx == "<" && substr(s, i, 3) != "<<<") {
       endword(); i = parse_hd(s, i); pend = 1; continue
