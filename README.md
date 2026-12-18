@@ -49,7 +49,7 @@ flowchart LR
 | Plugin manifest | `.claude-plugin/plugin.json` | Name, version, author, `superpowers` dependency |
 | Marketplace | `.claude-plugin/marketplace.json` | Private single-plugin marketplace (`factory-local`) |
 | Hooks | `hooks/hooks.json` | Registers `PreToolUse`, `Stop`, `SessionEnd` |
-| Guard | `scripts/guard.sh` | Blocks protected paths, force-push, base-branch pushes/merges, unsafe commands, secret-looking commits |
+| Guard | `scripts/guard.sh`, `scripts/split.awk` | Blocks protected paths, force-push, base-branch pushes/merges, unsafe commands, secret-looking commits |
 | Stop check | `scripts/check.sh` | Runs `commands[stop_check]` while a factory run is active |
 | Run log | `scripts/log-run.sh` | Appends one JSON line per session to `runs.jsonl` |
 | Shared helpers | `scripts/lib.sh` | Repo-root resolution, config reads, hook cwd |
@@ -57,7 +57,7 @@ flowchart LR
 | Reviewer agent | `agents/spec-reviewer.md` | Read-only diff-vs-spec review (`sonnet`) |
 | Templates | `templates/factory.json`, `templates/settings.deny.json` | Per-repo config and deny-rule starting points |
 
-The guard and stop check are regex/sh based on purpose: the guard is a fast first layer, and the `permissions.deny` rules from the settings template are the second. The guard fails closed when `jq` is missing in a factory-enabled repo, and no-ops elsewhere.
+The guard is best-effort, not a sandbox. Each Bash command is split into segments by `scripts/split.awk` (quote-aware; unwraps `sh -c`, `eval`, `$(..)`, backticks and `<(..)` up to 3 levels, strips `env`/`sudo`/path prefixes) and every segment is checked. Unparseable or too deeply nested commands are denied. Not covered: `xargs`, `find -exec`, `sudo -u`, scripts written to disk then run. Use the `permissions.deny` rules from the settings template as a second layer and enable branch protection on the base branch. The guard fails closed when `jq` or `awk` is missing in a factory-enabled repo, and no-ops elsewhere.
 
 ## Repository layout
 
@@ -72,6 +72,7 @@ claude-factory/
 │   └── hooks.json              # PreToolUse · Stop · SessionEnd
 ├── scripts/
 │   ├── guard.sh                # PreToolUse guard
+│   ├── split.awk               # command splitter used by the guard
 │   ├── check.sh                # Stop check
 │   ├── log-run.sh              # SessionEnd run log
 │   ├── lib.sh                  # shared POSIX-sh helpers
@@ -220,13 +221,13 @@ Example:
 | Guarded action | Rule |
 | --- | --- |
 | Edit/Write a protected path | Blocked; paths are canonicalized, case-insensitive, symlinks and `..` segments refused |
-| `git push --force` / `-f` | Blocked |
+| `git push --force` / `-f`, `--mirror`, `--delete`, `--prune` | Blocked |
 | Push to or while on `main`, `master`, or `base_branch` | Blocked; open a PR instead |
 | `git merge` on a base branch | Blocked |
 | `gh pr merge` | Allowed only when `auto_merge` is true **and** the PR targets `develop_branch` |
 | `git reset --hard`, `git clean -f` outside a linked worktree | Blocked |
-| `rm -rf` on an absolute or home path | Blocked |
-| `curl`/`wget` piped into a shell | Blocked |
+| Recursive `rm` whose target resolves outside the repo root (absolute, `~`, `..`, `.`, `$VAR`) | Blocked |
+| `curl`/`wget` piped into a shell or interpreter, or run via `bash <(curl ...)` | Blocked |
 | Commits staging protected files or secret-looking content | Blocked (`AKIA…`, private-key headers, `sk-…`) |
 | Missing or invalid `.claude/factory.json` in an enabled repo | Fails closed |
 
