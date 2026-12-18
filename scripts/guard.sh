@@ -14,7 +14,8 @@ INPUT=$(cat)
 
 if ! command -v jq >/dev/null 2>&1; then
   # Cannot parse input. Fail closed only for factory-enabled projects.
-  [ -f "${CLAUDE_PROJECT_DIR:-/nonexistent}/.claude/factory.json" ] && deny "jq is not installed"
+  fac_find_up "$PWD" >/dev/null && deny "jq is not installed"
+  fac_find_up "${CLAUDE_PROJECT_DIR:-}" >/dev/null && deny "jq is not installed"
   exit 0
 fi
 
@@ -22,6 +23,15 @@ CWD=$(fac_input_cwd)
 FAC_ROOT=$(fac_root "$CWD") || exit 0
 CFG="$FAC_ROOT/.claude/factory.json"
 jq -e . "$CFG" >/dev/null 2>&1 || deny "$CFG is not valid JSON"
+
+# Config values feed regexes and case patterns: accept only plain names and globs.
+for _k in base_branch develop_branch branch_prefix; do
+  _v=$(jq -r --arg k "$_k" '.[$k] // "" | tostring' "$CFG")
+  case "$_v" in *[!A-Za-z0-9._/-]*) deny "$CFG: $_k contains unsupported characters" ;; esac
+done
+if jq -r '(.protected_paths // [])[], (.read_protected_paths // [])[]' "$CFG" | grep -Eq '[$;&|()<>`[:space:]]'; then
+  deny "$CFG: protected_paths entries contain unsupported characters"
+fi
 
 hit() { case "$1" in $2) return 0 ;; esac; return 1; }
 
@@ -56,13 +66,15 @@ canon_path() {
   printf '%s\n' "$_out"
 }
 
+TAB=$(printf '\t')
 lower() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
 
-# protected_match <path>: print the first protected_paths pattern the path matches.
+# protected_match <path> [key]: print the first pattern of config list <key> (default protected_paths) the path matches.
 # Matching is case-insensitive (macOS default filesystem) and done on the canonical path.
 # Takes an ABSOLUTE path only: callers resolve relative paths against their own base (CWD or FAC_ROOT).
 protected_match() {
   _p=$(canon_path "$1")
+  _key=${2:-protected_paths}
   # git reports physical roots (/private/var/...) while tool paths may be logical (/var/...).
   _alt=${FAC_ROOT#/private}
   case "$_p" in
@@ -72,17 +84,33 @@ protected_match() {
   esac
   _rel=$(lower "$_rel")
   _base=${_rel##*/}
-  jq -r '(.protected_paths // [])[]' "$CFG" | while IFS= read -r _pat; do
-    _g=$(lower "$(printf '%s' "$_pat" | sed 's/\*\*/*/g')")
+  case "$_key" in
+    read_protected_paths)
+      [ -n "${PATS_READ+x}" ] || PATS_READ=$(load_patterns read_protected_paths)
+      _pats=$PATS_READ ;;
+    *)
+      [ -n "${PATS_WRITE+x}" ] || PATS_WRITE=$(load_patterns "$_key")
+      _pats=$PATS_WRITE ;;
+  esac
+  while IFS="$TAB" read -r _pat _g; do
+    [ -n "$_pat" ] || continue
     if hit "$_rel" "$_g" || hit "/$_rel" "$_g" || hit "$_base" "$_g"; then
       printf '%s\n' "$_pat"
-      break
+      return 0
     fi
-  done
+  done <<EOF
+$_pats
+EOF
+}
+
+# load_patterns <key>: "pattern<TAB>lowercased glob" lines for a config list.
+load_patterns() {
+  jq -r --arg k "$1" '(.[$k] // (if $k == "read_protected_paths" then [".env*","**/secrets/**","*.pem","*.key"] else [] end))[] | [., (ascii_downcase | gsub("\\*\\*"; "*"))] | @tsv' "$CFG"
 }
 
 check_path() {
   [ -n "$1" ] || return 0
+  _key=${2:-protected_paths}
   case "$1" in /*) _abs=$1 ;; *) _abs="$CWD/$1" ;; esac
   # A '..' segment could climb out of a symlinked directory after lexical collapsing: refuse outright.
   case "/$_abs/" in */../*) deny "$1 contains a '..' segment, use a direct path" ;; esac
@@ -90,7 +118,8 @@ check_path() {
   # Parent dirs are resolved physically by canon_path; refuse a symlink as the final component
   # since its target cannot be judged against the patterns.
   [ -L "$_canon" ] && deny "$1 is a symlink, edit its target directly"
-  _m=$(protected_match "$_canon")
+  case "$_canon" in */trusted.json) [ "$_key" = protected_paths ] && deny "the trust store is not writable by the agent" ;; esac
+  _m=$(protected_match "$_canon" "$_key")
   [ -z "$_m" ] || deny "$1 matches protected path '$_m'"
 }
 
@@ -101,6 +130,7 @@ ALL=""
 NL='
 '
 SPLIT_AWK="$(dirname "$0")/split.awk"
+SECRET_SCAN="$(dirname "$0")/secret-scan.sh"
 has() { printf '%s\n' "$CMD" | grep -Eq -- "$1"; }
 
 in_linked_worktree() {
@@ -179,7 +209,8 @@ check_merge() {
 check_commit() {
   _ref=--cached
   has '[[:space:]]-[a-zA-Z]*a[a-zA-Z]*([[:space:]]|$)|--all' && _ref=HEAD
-  _names=$(git -C "$CWD" diff $_ref --name-only 2>/dev/null)
+  git -C "$CWD" rev-parse -q --verify HEAD >/dev/null 2>&1 || _ref=--cached
+  _names=$(git -C "$CWD" diff $_ref --name-only 2>/dev/null) || deny "cannot read the diff, commit blocked"
   while IFS= read -r _n; do
     [ -n "$_n" ] || continue
     _m=$(protected_match "$FAC_ROOT/$_n")
@@ -187,9 +218,7 @@ check_commit() {
   done <<EOF
 $_names
 EOF
-  if git -C "$CWD" diff $_ref -U0 2>/dev/null | grep -E '^\+' | grep -Eq 'AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY-----|sk-[A-Za-z0-9_-]{20,}'; then
-    deny "commit contains something that looks like a secret"
-  fi
+  (cd "$CWD" && sh "$SECRET_SCAN" --staged && sh "$SECRET_SCAN" --head) >/dev/null 2>&1 || deny "commit contains something that looks like a secret (or the scan failed)"
 }
 
 # rm_target_inside_root <word>: success only when the target resolves strictly inside the repo root.
@@ -208,9 +237,12 @@ rm_target_inside_root() {
     *[*?[]*)
       _glob=1
       case "$_a" in */) return 1 ;; esac
+      case "$_a" in *[*?[]*/*) return 1 ;; esac
+      _last=${_a##*/}
+      case "$_last" in .*|\[*) return 1 ;; esac
       case "$_a" in /*) _def=/ ;; *) _def=. ;; esac
       _pre=${_a%%[*?[]*}
-      case "$_pre" in */) _a=${_pre%/} ;; *) _a=${_pre%/*} ;; esac
+      case "$_pre" in */) _a=${_pre%/} ;; */*) _a=${_pre%/*} ;; *) _a=$_def ;; esac
       [ -n "$_a" ] || _a=$_def
       ;;
   esac
@@ -258,7 +290,57 @@ check_rm() {
   set +f
 }
 
+SOH=$(printf '\001')
+WRITERS=' tee cp mv rm install ln truncate touch dd rsync sed perl ruby awk '
+
+segment_writes() {
+  _first=${CMD%% *}
+  case "$WRITERS" in *" $_first "*) return 0 ;; esac
+  case "$CMD" in *'>'*) return 0 ;; esac
+  return 1
+}
+
+# word_protected <word> <writer 0|1>: deny when the word names a read-protected path, or a
+# protected path while the segment can write. Globs are expanded from CWD and each match checked.
+word_protected() {
+  case "$1" in ""|-*|*"$SOH"*) return 0 ;; esac
+  if [ "$2" = 1 ]; then
+    case "$1" in *'{'*,*'}'*) deny "brace expansion in a write command cannot be checked: $1" ;; esac
+  fi
+  case "$1" in
+    *[*?[]*) _wl=$(cd "$CWD" 2>/dev/null && set +f && for _g in $1; do printf '%s\n' "$_g"; done) ;;
+    *) _wl=$1 ;;
+  esac
+  while IFS= read -r _wc; do
+    [ -n "$_wc" ] || continue
+    case "$_wc" in /*) _wa=$_wc ;; *) _wa="$CWD/$_wc" ;; esac
+    _wm=$(protected_match "$_wa" read_protected_paths)
+    [ -z "$_wm" ] || deny "$_wc matches read-protected path '$_wm'"
+    if [ "$2" = 1 ]; then
+      case "$_wc" in trusted.json|*/trusted.json) deny "the trust store is not writable by the agent" ;; esac
+      _wm=$(protected_match "$_wa")
+      [ -z "$_wm" ] || deny "$_wc matches protected path '$_wm'"
+    fi
+  done <<EOF
+$_wl
+EOF
+}
+
+check_protected_words() {
+  _writer=0
+  segment_writes && _writer=1
+  _words=$(printf '%s' "$CMD" | tr ' ' '\n')
+  while IFS= read -r _w <&5; do
+    _w=$(printf '%s' "$_w" | sed 's/^[0-9]*[<>][<>&|]*//')
+    word_protected "$_w" "$_writer"
+    case "$_w" in *=*) word_protected "${_w#*=}" "$_writer" ;; esac
+  done 5<<EOF
+$_words
+EOF
+}
+
 check_segment() {
+  check_protected_words
   has "$START$GIT"'[[:space:]]+push([[:space:]]|$)' && check_push
   has "$START$GIT"'[[:space:]]+commit([[:space:]]|$)' && check_commit
   has "${START}gh[[:space:]]+pr[[:space:]]+merge([[:space:]]|$)" && check_merge
@@ -273,6 +355,7 @@ check_segment() {
     has "$START$GIT"'[[:space:]]+reset[[:space:]][^;&|]*--hard' && deny "git reset --hard outside a worktree"
     has "$START$GIT"'[[:space:]]+clean[[:space:]][^;&|]*(-[a-zA-Z]*f|--force)' && deny "git clean -f outside a worktree"
   fi
+  has '(^|[[:space:]])([^[:space:]]*/)?trust\.sh([[:space:]]|$)' && deny "trust.sh is run by the user (use the ! prefix), not the agent"
   has '(^|[[:space:]])([^[:space:]]*/)?rm([[:space:]]|$)' && check_rm
   return 0
 }
@@ -299,10 +382,15 @@ EOF
   return 0
 }
 
+PATS_WRITE=$(load_patterns protected_paths)
+PATS_READ=$(load_patterns read_protected_paths)
 TOOL=$(printf '%s' "$INPUT" | jq -r '.tool_name // empty')
 case "$TOOL" in
   Edit|Write|NotebookEdit)
     check_path "$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // .tool_input.notebook_path // empty')"
+    ;;
+  Read)
+    check_path "$(printf '%s' "$INPUT" | jq -r '.tool_input.file_path // empty')" read_protected_paths
     ;;
   Bash)
     CMD=$(printf '%s' "$INPUT" | jq -r '.tool_input.command // empty')

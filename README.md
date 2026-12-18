@@ -50,14 +50,15 @@ flowchart LR
 | Marketplace | `.claude-plugin/marketplace.json` | Private single-plugin marketplace (`factory-local`) |
 | Hooks | `hooks/hooks.json` | Registers `PreToolUse`, `Stop`, `SessionEnd` |
 | Guard | `scripts/guard.sh`, `scripts/split.awk` | Blocks protected paths, force-push, base-branch pushes/merges, unsafe commands, secret-looking commits |
-| Stop check | `scripts/check.sh` | Runs `commands[stop_check]` while a factory run is active |
+| Stop check | `scripts/check.sh` | Runs `commands[stop_check]` while a factory run is active and `factory.json` is trusted |
+| Trust | `scripts/trust.sh` | Records the sha256 of `factory.json` outside the repo (`${CLAUDE_PLUGIN_DATA}/trusted.json`); user-run only |
 | Run log | `scripts/log-run.sh` | Appends one JSON line per session to `runs.jsonl` |
 | Shared helpers | `scripts/lib.sh` | Repo-root resolution, config reads, hook cwd |
 | Skills | `skills/*/SKILL.md` | `init`, `intake`, `spec`, `build`, `verify`, `review`, `ship`, `retro` |
 | Reviewer agent | `agents/spec-reviewer.md` | Read-only diff-vs-spec review (`sonnet`) |
 | Templates | `templates/factory.json`, `templates/settings.deny.json` | Per-repo config and deny-rule starting points |
 
-The guard is best-effort, not a sandbox. Each Bash command is split into segments by `scripts/split.awk` (quote-aware; unwraps `sh -c`, `eval`, `$(..)`, backticks and `<(..)` up to 3 levels, strips `env`/`sudo`/path prefixes) and every segment is checked. Unparseable or too deeply nested commands, shells that read commands from stdin (heredoc, here-string, pipe, `sh -s`), and reserved control characters are denied. Recursive `rm` is checked wherever `rm` appears in a segment; targets with `$(..)`, `~user`, braces, `..` segments, or trailing-slash globs are denied, recursive `rm` with no explicit target is denied, and directory targets are resolved physically so symlinks cannot escape the repo root. Shells and `eval` are also found behind wrappers (`xargs`, `find -exec`, `setsid`, `busybox`). Not covered: scripts written to disk then run, and interpreter one-liners such as `python -c`. Use the `permissions.deny` rules from the settings template as a second layer and enable branch protection on the base branch. The guard fails closed when `jq` or `awk` is missing in a factory-enabled repo, and no-ops elsewhere.
+The guard is best-effort, not a sandbox. Each Bash command is split into segments by `scripts/split.awk` (quote-aware; unwraps `sh -c`, `eval`, `$(..)`, backticks and `<(..)` up to 3 levels, strips `env`/`sudo`/path prefixes) and every segment is checked. Unparseable or too deeply nested commands, shells that read commands from stdin (heredoc, here-string, pipe, `sh -s`), and reserved control characters are denied. Recursive `rm` is checked wherever `rm` appears in a segment; targets with `$(..)`, `~user`, braces, `..` segments, or trailing-slash globs are denied, recursive `rm` with no explicit target is denied, and directory targets are resolved physically so symlinks cannot escape the repo root. Shells and `eval` are also found behind wrappers (`xargs`, `find -exec`, `setsid`, `busybox`). Path checks resolve symlinks when the hook runs and are not TOCTOU-safe. Not covered: scripts written to disk then run, and interpreter one-liners such as `python -c`. Use the `permissions.deny` rules from the settings template as a second layer and enable branch protection on the base branch. The guard fails closed when `jq` or `awk` is missing in a factory-enabled directory (a `.claude/factory.json` in the cwd or any parent), on invalid JSON, and on branch names or protected paths containing characters outside a plain name or glob. It no-ops elsewhere.
 
 ## Repository layout
 
@@ -74,11 +75,15 @@ claude-factory/
 │   ├── guard.sh                # PreToolUse guard
 │   ├── split.awk               # command splitter used by the guard
 │   ├── check.sh                # Stop check
+│   ├── trust.sh                # records trusted factory.json hash (user-run)
+│   ├── secret-scan.sh          # secret patterns over a staged or HEAD diff
+│   ├── install-hooks.sh        # installs the git pre-commit secret scan
 │   ├── log-run.sh              # SessionEnd run log
 │   ├── lib.sh                  # shared POSIX-sh helpers
 │   └── test/
 │       ├── guard_test.sh
-│       └── log_run_test.sh
+│       ├── log_run_test.sh
+│       └── secret_scan_test.sh
 ├── skills/
 │   ├── init/SKILL.md           # bootstrap a repo
 │   ├── intake/SKILL.md         # stage 1
@@ -89,7 +94,8 @@ claude-factory/
 │   ├── verify/SKILL.md         # stage 4
 │   ├── review/SKILL.md         # stage 5
 │   ├── ship/SKILL.md           # stage 6
-│   └── retro/SKILL.md          # optional
+│   ├── retro/SKILL.md          # optional
+│   └── trust/SKILL.md          # /factory:trust
 ├── templates/
 │   ├── factory.json
 │   └── settings.deny.json
@@ -147,6 +153,7 @@ flowchart LR
 
 | Command | Arguments | Stage | What it does |
 | --- | --- | --- | --- |
+| `/factory:trust` | — | Setup | Shows what the Stop hook will execute and tells the user to record the `factory.json` hash with `! sh "${CLAUDE_PLUGIN_ROOT}/scripts/trust.sh"`. The agent cannot run it. |
 | `/factory:init` | — | Bootstrap | Detects stack, proposes `.claude/factory.json`, deny rules, `.worktreeinclude`, ignore lines, and a `CLAUDE.md` commands section. Writes only after approval. |
 | `/factory:intake` | `<AIV-123 \| gh#45 \| free text>` | 1/6 | Normalizes the task, marks it in progress in the source, and hands off to spec. |
 | `/factory:spec` | `<key>` (or empty after intake) | 2/6 | Researches read-only, drafts the one-file spec, proposes a risk tier, stops at Gate 1. |
@@ -220,6 +227,7 @@ Example:
 
 | Guarded action | Rule |
 | --- | --- |
+| Bash write (redirect, `tee`, `cp`, `mv`, `sed`, `rm`, ...) to a protected path, or any Bash/`Read` access to a `read_protected_paths` entry (`.env*`, secrets, keys) | Blocked; globs are expanded and each match checked |
 | Edit/Write a protected path | Blocked; paths are canonicalized, case-insensitive, symlinks and `..` segments refused |
 | `git push --force` / `-f`, `--mirror`, `--delete`, `--prune` | Blocked |
 | Push to or while on `main`, `master`, or `base_branch` | Blocked; open a PR instead |
@@ -228,7 +236,7 @@ Example:
 | `git reset --hard`, `git clean -f` outside a linked worktree | Blocked |
 | Recursive `rm` whose target resolves outside the repo root (absolute, `~`, `..`, `.`, `$VAR`) | Blocked |
 | `curl`/`wget` piped into a shell or interpreter, or run via `bash <(curl ...)` | Blocked |
-| Commits staging protected files or secret-looking content | Blocked (`AKIA…`, private-key headers, `sk-…`) |
+| Commits staging protected files or secret-looking content | Blocked by `scripts/secret-scan.sh` (AWS, GitHub, Slack, Google, Stripe keys, JWTs, private-key headers, `sk-…`; plus `gitleaks` when installed). The same scan runs as a git `pre-commit` hook installed by `scripts/install-hooks.sh`, so it applies however `git commit` is invoked. A failed diff read blocks the commit |
 | Missing or invalid `.claude/factory.json` in an enabled repo | Fails closed |
 
 The Stop hook runs `commands[stop_check]` on every turn while `.claude/factory/active` exists, blocks up to 8 consecutive times with the output tail, and clears its counter on success. The template's `settings.deny.json` adds a second layer (`permissions.deny` for `.env`, secrets, `.pem`, force-push, `gh api *merge*`) plus an `ask` rule for `git push`.
@@ -289,6 +297,7 @@ Enable it per repository. Because `factory.json` commands run from hooks, only e
 ```bash
 sh scripts/test/guard_test.sh
 sh scripts/test/log_run_test.sh
+sh scripts/test/secret_scan_test.sh
 claude plugin validate --strict .
 ```
 
@@ -298,7 +307,7 @@ The tests exercise the guard's path- and command-matching (including symlinks, `
 
 - **Nothing happens in a repo.** Expected: without `.claude/factory.json` every hook exits 0. Run `/factory:init`.
 - **`factory guard: jq is not installed`.** Hooks fail closed in factory-enabled repos. Install `jq`.
-- **Stop hook never blocks.** It only runs while `.claude/factory/active` exists (created by `/factory:build`) and `stop_check` is non-empty.
+- **Stop hook never blocks.** It only runs while an untracked `.claude/factory/active` exists (created by `/factory:build`), `stop_check` is non-empty, and `.claude/factory.json` is trusted. Run `/factory:trust` after reviewing the file, and again after every change to it.
 - **`/factory:ship` leaves the worktree in place.** Cleanup runs only after the PR is confirmed `MERGED`; open, base-branch and high-tier PRs defer it intentionally.
 - **Retro says "No run log yet".** `CLAUDE_PLUGIN_DATA` is unset or `runs.jsonl` does not exist.
 - **Merge blocked by the guard.** `auto_merge` must be `true` and the PR must target `develop_branch`; base-branch merges are for humans.
