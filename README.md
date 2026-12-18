@@ -220,6 +220,7 @@ Example:
 
 | Guarded action | Rule |
 | --- | --- |
+| Bash write (redirect, `tee`, `cp`, `mv`, `sed`, `rm`, ...) to a protected path, or any Bash/`Read` access to a `read_protected_paths` entry (`.env*`, secrets, keys) | Blocked; globs are expanded and each match checked |
 | Edit/Write a protected path | Blocked; paths are canonicalized, case-insensitive, symlinks and `..` segments refused |
 | `git push --force` / `-f`, `--mirror`, `--delete`, `--prune` | Blocked |
 | Push to or while on `main`, `master`, or `base_branch` | Blocked; open a PR instead |

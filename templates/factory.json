@@ -27,6 +27,12 @@
     ".claude/factory.json",
     ".claude/settings*.json"
   ],
+  "read_protected_paths": [
+    ".env*",
+    "**/secrets/**",
+    "*.pem",
+    "*.key"
+  ],
   "high_risk_paths": [],
   "stop_check": "fast_check",
   "budgets": {
