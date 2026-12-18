@@ -146,5 +146,7 @@ printf '\0\1garbage' > "$REPO/docs/specs/AIV-9-spec.md"
 check "binary spec" 0 "$(run "$REPO" s9)"
 check "unwritable data dir" 0 "$(run "$REPO" s10 /dev/null/nope)"
 
+check "runs.jsonl not group or world readable" "" "$(find "$OUT" \( -perm -g+r -o -perm -o+r \) -print 2>/dev/null)"
+
 echo "log_run_test: $((total - fail))/$total passed"
 [ "$fail" -eq 0 ]

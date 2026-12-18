@@ -30,6 +30,7 @@ SID=$(printf '%s' "$INPUT" | jq -r '.session_id // empty')
 [ -n "$SID" ] || { echo "factory log-run: no session_id in input" >&2; exit 0; }
 
 OUT="$CLAUDE_PLUGIN_DATA/runs.jsonl"
+umask 077
 mkdir -p "$CLAUDE_PLUGIN_DATA" 2>/dev/null
 # Fixed-string match on the compact record (jq -c); survives a corrupt line elsewhere in the file.
 SIDJ=$(printf '%s' "$SID" | jq -R .)
