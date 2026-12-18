@@ -161,6 +161,12 @@ run "rm glob via symlink"   2 "$GUARD" "$REPO" Bash  "rm -rf outl2/*"
 run "rm glob symlink slash" 2 "$GUARD" "$REPO" Bash  "rm -rf */"
 run "rm dotdot in path"     2 "$GUARD" "$REPO" Bash  "rm -rf outl2/../x"
 run "rm absolute glob"      2 "$GUARD" "$REPO" Bash  "rm -rf /usr/*"
+run "rm glob nonfinal"      2 "$GUARD" "$REPO" Bash  "rm -rf */x"
+run "rm glob dot-star"      2 "$GUARD" "$REPO" Bash  "rm -rf .*"
+run "rm glob nested dot"    2 "$GUARD" "$REPO" Bash  "rm -rf build/.*"
+run "rm glob bracket first" 2 "$GUARD" "$REPO" Bash  "rm -rf [.]*"
+run "rm glob mid dir"       2 "$GUARD" "$REPO" Bash  "rm -rf build/*/out"
+run "rm glob prefix inside" 0 "$GUARD" "$REPO" Bash  "rm -rf foo*"
 rm -f "$REPO/outl2"
 
 # Protected paths through Bash and Read

@@ -237,9 +237,12 @@ rm_target_inside_root() {
     *[*?[]*)
       _glob=1
       case "$_a" in */) return 1 ;; esac
+      case "$_a" in *[*?[]*/*) return 1 ;; esac
+      _last=${_a##*/}
+      case "$_last" in .*|\[*) return 1 ;; esac
       case "$_a" in /*) _def=/ ;; *) _def=. ;; esac
       _pre=${_a%%[*?[]*}
-      case "$_pre" in */) _a=${_pre%/} ;; *) _a=${_pre%/*} ;; esac
+      case "$_pre" in */) _a=${_pre%/} ;; */*) _a=${_pre%/*} ;; *) _a=$_def ;; esac
       [ -n "$_a" ] || _a=$_def
       ;;
   esac
