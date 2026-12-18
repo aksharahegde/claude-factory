@@ -2,7 +2,7 @@
 
 A Claude Code plugin that turns a repository into a small software factory: a deterministic guardrail layer plus a six-stage pipeline that takes a task from intake to a merged pull request, with a human gate only where it matters.
 
-Version 0.3.0 · requires Claude Code plugin support · all hooks no-op unless the repo opts in.
+Version 0.4.0 · requires Claude Code plugin support · all hooks no-op unless the repo opts in.
 
 ## Contents
 
