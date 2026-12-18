@@ -30,7 +30,7 @@ Agent runs fail in predictable ways: edits to secrets and deploy files, force-pu
 
 ## Architecture
 
-Three hooks, four scripts, eight skills, one read-only reviewer agent.
+Three hooks, eight scripts, nine skills, one read-only reviewer agent.
 
 ```mermaid
 flowchart LR
@@ -186,7 +186,8 @@ Every repo opts in with `.claude/factory.json`. Without it all hooks immediately
 | `commands.test_full` | `""` | CI only; never run locally by the pipeline |
 | `commands.build` | `""` | Build command |
 | `commands.teardown` | `""` | Stops services started by tests (e.g. `docker compose down -v --rmi local`) |
-| `protected_paths` | `.env*`, `**/secrets/**`, `*.pem`, `*.key`, `.claude/factory.json`, `.claude/settings*.json` | Any edit or commit touching these is blocked |
+| `protected_paths` | `.env*`, `**/secrets/**`, `*.pem`, `*.key`, `.claude/factory.json`, `.claude/settings*.json` | Any edit, Bash write or commit touching these is blocked |
+| `read_protected_paths` | `.env*`, `**/secrets/**`, `*.pem`, `*.key` | Any `Read` or Bash access to these is blocked (config files stay readable) |
 | `high_risk_paths` | `[]` | Paths that force risk tier `high` when changed |
 | `stop_check` | `fast_check` | Name of the command the Stop hook runs |
 | `parallel_lanes` | `3` | Maximum concurrent worktrees under `.claude/worktrees/` |
@@ -215,6 +216,7 @@ Example:
     "teardown": ""
   },
   "protected_paths": [".env*", "**/secrets/**", "*.pem", "*.key"],
+  "read_protected_paths": [".env*", "**/secrets/**", "*.pem", "*.key"],
   "high_risk_paths": ["src/auth/**", "migrations/**"],
   "stop_check": "fast_check",
   "parallel_lanes": 3
@@ -280,6 +282,7 @@ Enable it per repository. Because `factory.json` commands run from hooks, only e
 
 ```text
 /factory:init                       # detect stack, approve factory.json + deny rules
+/factory:trust                      # review the Stop command, then: ! sh "${CLAUDE_PLUGIN_ROOT}/scripts/trust.sh"
 /factory:intake gh#45              # normalize the task, mark it in progress
 /factory:spec                       # draft spec, approve at Gate 1
 /clear
