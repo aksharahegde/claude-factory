@@ -230,6 +230,9 @@ git -C "$REPO" reset -q conf.txt && rm -f "$REPO/conf.txt"
 printf 'k=%s%s\n' "AKIA" "ABCDEFGHIJKLMNOP" >> "$REPO/a.txt"
 run "commit -am with secret" 2 "$GUARD" "$REPO" Bash "git commit -am add"
 git -C "$REPO" checkout -q a.txt
+printf 'k=%s%s\n' "AKIA" "ABCDEFGHIJKLMNOP" >> "$REPO/a.txt"
+run "commit pathspec, unstaged secret" 2 "$GUARD" "$REPO" Bash "git commit a.txt -m add"
+git -C "$REPO" checkout -q a.txt
 run "commit clean"           0 "$GUARD" "$REPO" Bash "git commit --allow-empty -m add"
 
 # Allows

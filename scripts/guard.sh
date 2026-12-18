@@ -208,9 +208,7 @@ check_commit() {
   done <<EOF
 $_names
 EOF
-  _mode=--staged
-  [ "$_ref" = HEAD ] && _mode=--head
-  (cd "$CWD" && sh "$SECRET_SCAN" "$_mode") >/dev/null 2>&1 || deny "commit contains something that looks like a secret (or the scan failed)"
+  (cd "$CWD" && sh "$SECRET_SCAN" --head) >/dev/null 2>&1 || deny "commit contains something that looks like a secret (or the scan failed)"
 }
 
 # rm_target_inside_root <word>: success only when the target resolves strictly inside the repo root.

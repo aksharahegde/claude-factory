@@ -18,19 +18,24 @@ if git -C "$FAC_ROOT" ls-files --error-unmatch .claude/factory/active >/dev/null
   exit 0
 fi
 
-jq -e . "$FAC_ROOT/.claude/factory.json" >/dev/null 2>&1 || {
+# Snapshot once: the hash and the command come from the same bytes, so a swap between the two cannot run an unverified command.
+SNAP=$(umask 077 && mktemp "${TMPDIR:-/tmp}/factory-check.XXXXXX") || exit 0
+trap 'rm -f "$SNAP"' EXIT
+cp "$FAC_ROOT/.claude/factory.json" "$SNAP" 2>/dev/null || exit 0
+
+jq -e . "$SNAP" >/dev/null 2>&1 || {
   echo "factory check: .claude/factory.json is not valid JSON" >&2
   exit 2
 }
 
-fac_trusted "$FAC_ROOT" || {
+fac_trusted "$FAC_ROOT" "$SNAP" || {
   echo "factory check: .claude/factory.json is not trusted, stop check skipped (review it, then run /factory:trust)" >&2
   exit 0
 }
 
-NAME=$(fac_get .stop_check)
+NAME=$(jq -r '.stop_check // empty' "$SNAP")
 [ -n "$NAME" ] || exit 0
-CMD=$(jq -r --arg n "$NAME" '.commands[$n] // empty' "$FAC_ROOT/.claude/factory.json")
+CMD=$(jq -r --arg n "$NAME" '.commands[$n] // empty' "$SNAP")
 if [ -z "$CMD" ]; then
   echo "factory check: commands.$NAME is empty, stop check skipped (not applicable)" >&2
   exit 0

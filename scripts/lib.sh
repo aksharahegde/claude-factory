@@ -39,11 +39,11 @@ fac_hash() {
   fi
 }
 
-# fac_trusted <root>: success only when factory.json matches the hash recorded by scripts/trust.sh.
+# fac_trusted <root> [file]: success only when factory.json (or the snapshot <file> of it) matches the hash recorded by scripts/trust.sh.
 # The store lives in CLAUDE_PLUGIN_DATA, outside the repo, so a checkout cannot vouch for itself.
 fac_trusted() {
   [ -n "${CLAUDE_PLUGIN_DATA:-}" ] && [ -f "$CLAUDE_PLUGIN_DATA/trusted.json" ] || return 1
-  _th=$(fac_hash "$1/.claude/factory.json")
+  _th=$(fac_hash "${2:-$1/.claude/factory.json}")
   [ -n "$_th" ] || return 1
   _tk=$(fac_repo_key "$1")
   [ "$(jq -r --arg k "$_tk" '.[$k] // empty' "$CLAUDE_PLUGIN_DATA/trusted.json" 2>/dev/null)" = "$_th" ]

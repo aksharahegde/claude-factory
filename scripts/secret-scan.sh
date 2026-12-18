@@ -14,7 +14,7 @@ case "${1:---staged}" in
 esac
 git rev-parse -q --verify HEAD >/dev/null 2>&1 || REF=--cached
 
-DIFF=$(git diff $REF -U0 --no-color) || { echo "secret scan: cannot read the diff" >&2; exit 1; }
+DIFF=$(GIT_CONFIG_NOSYSTEM=1 git -c core.attributesFile=/dev/null diff $REF -U0 --no-color --no-ext-diff --no-textconv --text) || { echo "secret scan: cannot read the diff" >&2; exit 1; }
 
 if printf '%s\n' "$DIFF" | grep -E '^\+' | grep -Eq -- "$PATTERNS"; then
   echo "secret scan: the diff contains something that looks like a secret" >&2
