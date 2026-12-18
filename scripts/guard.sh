@@ -143,8 +143,8 @@ check_push() {
   if printf '%s\n' "$_push" | grep -Eq '(^|[[:space:]])(--force[a-z-]*|-[a-zA-Z]*f[a-zA-Z]*)([[:space:]=]|$)|[[:space:]]\+[^[:space:]]'; then
     deny "force push is blocked"
   fi
-  if printf '%s\n' "$_push" | grep -Eq '(^|[[:space:]])(--mirror|--delete|--prune|-d)([[:space:]=]|$)'; then
-    deny "git push --mirror/--delete/--prune is blocked"
+  if printf '%s\n' "$_push" | grep -Eq '(^|[[:space:]])(--m[a-z]*|--de[a-z]*|--pru[a-z]*|--for[a-z-]*|--all|-[a-zA-Z]*d[a-zA-Z]*)([[:space:]=]|$)|[[:space:]]:[^[:space:]]'; then
+    deny "git push --mirror/--delete/--prune/--all or a delete refspec is blocked"
   fi
   _base=$(fac_get .base_branch | sed 's/[.]/\\./g')
   _names='main|master'
@@ -202,7 +202,18 @@ rm_target_inside_root() {
     '${HOME}'|'${HOME}/'*) _a="$_home${_a#\$\{HOME\}}" ;;
   esac
   case "$_a" in "~"*|*'$'*|*'`'*|*'{'*|*'}'*) return 1 ;; esac
-  case "$_a" in *[*?[]*) case "$_a" in *..*) return 1 ;; esac ;; esac
+  case "/$_a/" in */../*) return 1 ;; esac
+  _glob=0
+  case "$_a" in
+    *[*?[]*)
+      _glob=1
+      case "$_a" in */) return 1 ;; esac
+      case "$_a" in /*) _def=/ ;; *) _def=. ;; esac
+      _pre=${_a%%[*?[]*}
+      case "$_pre" in */) _a=${_pre%/} ;; *) _a=${_pre%/*} ;; esac
+      [ -n "$_a" ] || _a=$_def
+      ;;
+  esac
   case "$_a" in /*) ;; *) _a="$CWD/$_a" ;; esac
   _c=$(canon_path "$_a")
   if [ -d "$_c" ]; then
@@ -210,7 +221,7 @@ rm_target_inside_root() {
   fi
   _alt=${FAC_ROOT#/private}
   case "$_c" in
-    "$FAC_ROOT"|"$_alt") return 1 ;;
+    "$FAC_ROOT"|"$_alt") [ "$_glob" = 1 ] && return 0; return 1 ;;
     "$FAC_ROOT"/*|"$_alt"/*) return 0 ;;
   esac
   return 1
@@ -239,6 +250,7 @@ check_rm() {
     _rt="$_rt $_rw"
   done
   if [ "$_rr" = 1 ]; then
+    [ -n "$_rt" ] || { set +f; deny "recursive rm without explicit targets (stdin or xargs) is blocked"; }
     for _rw in $_rt; do
       rm_target_inside_root "$_rw" || { set +f; deny "recursive rm target '$_rw' is outside the repo root or unresolvable"; }
     done
@@ -261,7 +273,7 @@ check_segment() {
     has "$START$GIT"'[[:space:]]+reset[[:space:]][^;&|]*--hard' && deny "git reset --hard outside a worktree"
     has "$START$GIT"'[[:space:]]+clean[[:space:]][^;&|]*(-[a-zA-Z]*f|--force)' && deny "git clean -f outside a worktree"
   fi
-  has '(^|[[:space:]])(/[^[:space:]]*/)?rm([[:space:]]|$)' && check_rm
+  has '(^|[[:space:]])([^[:space:]]*/)?rm([[:space:]]|$)' && check_rm
   return 0
 }
 

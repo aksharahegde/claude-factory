@@ -21,18 +21,25 @@ function parse_hd(s, i,   j, c, qc, n) {
   if (substr(s, j, 1) == "-") { HD_STRIP = 1; j++ }
   while (substr(s, j, 1) == " " || substr(s, j, 1) == "\t") j++
   c = substr(s, j, 1)
-  if (c == "'" || c == "\"") {
-    qc = c; j++
-    while (j <= n && substr(s, j, 1) != qc) { HD_DELIM = HD_DELIM substr(s, j, 1); j++ }
-    j++
-  } else {
-    while (j <= n && substr(s, j, 1) !~ /[ \t\n;&|()<>]/) { HD_DELIM = HD_DELIM substr(s, j, 1); j++ }
+  while (j <= n) {
+    c = substr(s, j, 1)
+    if (c == "'" || c == "\"") {
+      qc = c; j++
+      while (j <= n && substr(s, j, 1) != qc) { HD_DELIM = HD_DELIM substr(s, j, 1); j++ }
+      j++
+    } else if (c == "\\") {
+      HD_DELIM = HD_DELIM substr(s, j + 1, 1); j += 2
+    } else if (c ~ /[ \t\n;&|()<>]/) {
+      break
+    } else {
+      HD_DELIM = HD_DELIM c; j++
+    }
   }
   return j
 }
 
 function skip_heredoc(s, i, delim, strip,   n, j, line, nxt) {
-  n = length(s)
+  n = length(s); HD_OK = 1
   while (i <= n) {
     j = index(substr(s, i), "\n")
     if (j) { line = substr(s, i, j - 1); nxt = i + j } else { line = substr(s, i); nxt = n + 1 }
@@ -40,6 +47,7 @@ function skip_heredoc(s, i, delim, strip,   n, j, line, nxt) {
     if (line == delim) return nxt
     i = nxt
   }
+  HD_OK = 0
   return n + 1
 }
 
@@ -71,7 +79,7 @@ function find_tick(s, i,   n, c) {
   return 0
 }
 
-function process(   i, b, k, base, out, p) {
+function process(   i, b, k, base, out, p, bk, m, j) {
   i = 1
   while (i <= nw) {
     if (WD[i] ~ /^[A-Za-z_][A-Za-z0-9_]*=/) { i++; continue }
@@ -107,6 +115,29 @@ function process(   i, b, k, base, out, p) {
     p = ""
     for (k = i + 1; k <= nw; k++) p = p (k > i + 1 ? " " : "") RW[k]
     emitw(p)
+  }
+  for (k = i + 1; k <= nw; k++) {
+    bk = WD[k]; sub(/^.*\//, "", bk)
+    if (bk ~ /^(bash|sh|zsh|dash|ksh)$/) {
+      for (m = k + 1; m <= nw; m++) {
+        if (WD[m] ~ /^-[A-Za-z]*c[A-Za-z]*$/) { if (m + 1 <= nw) emitw(RW[m + 1]); break }
+        if (WD[m] !~ /^-/) break
+      }
+    } else if (bk == "eval") {
+      p = ""
+      for (m = k + 1; m <= nw; m++) p = p (m > k + 1 ? " " : "") RW[m]
+      emitw(p)
+    } else if (bk == "xargs") {
+      m = k + 1
+      while (m <= nw && WD[m] ~ /^-/) { if (WD[m] ~ /^-[nIPLsdEa]$/) m++; m++ }
+      p = ""
+      for (j = m; j <= nw; j++) p = p (j > m ? " " : "") RW[j]
+      if (p != "") emitw(p)
+    } else if (WD[k] ~ /^-(exec|execdir|ok|okdir)$/) {
+      p = ""
+      for (m = k + 1; m <= nw && WD[m] != ";" && WD[m] != "+"; m++) p = p (m > k + 1 ? " " : "") RW[m]
+      if (p != "") emitw(p)
+    }
   }
 }
 
@@ -168,7 +199,10 @@ function substitution(open_at, skip,   k) {
     if (c == " " || c == "\t") { endword(); i++; continue }
     if (c == "\n") {
       endseg(); i++
-      if (pend) { i = skip_heredoc(s, i, HD_DELIM, HD_STRIP); pend = 0 }
+      if (pend) {
+        i = skip_heredoc(s, i, HD_DELIM, HD_STRIP); pend = 0
+        if (!HD_OK) { print "E|unterminated heredoc"; bad = 1 }
+      }
       continue
     }
     if (c == ";" || c == "&" || c == "|" || c == "(" || c == ")") { endseg(); i++; continue }

@@ -130,6 +130,39 @@ run "source stdin"          2 "$GUARD" "$REPO" Bash  'source /dev/stdin <<< "git
 run "control char record"   2 "$GUARD" "$REPO" Bash  "$(printf 'echo a\034 b')"
 rm -f "$REPO/outl"
 
+# Third-round bypasses: wrappers anywhere, heredoc delimiters, push flag abbreviations, globs
+mkdir -p "$TMP/outside2" && ln -s "$TMP/outside2" "$REPO/outl2"
+run "xargs bash -c"         2 "$GUARD" "$REPO" Bash  "echo x | xargs bash -c 'git push -f'"
+run "xargs git push -f"     2 "$GUARD" "$REPO" Bash  "echo x | xargs git push -f"
+run "xargs rm no target"    2 "$GUARD" "$REPO" Bash  "echo / | xargs rm -rf"
+run "find exec sh -c"       2 "$GUARD" "$REPO" Bash  "find . -exec sh -c 'git push -f' ;"
+run "find exec rm"          2 "$GUARD" "$REPO" Bash  "find . -exec rm -rf {} +"
+run "setsid bash -c"        2 "$GUARD" "$REPO" Bash  "setsid bash -c 'git push -f'"
+run "busybox sh -c"         2 "$GUARD" "$REPO" Bash  "busybox sh -c 'git push -f'"
+run "quoted heredoc delim"  2 "$GUARD" "$REPO" Bash  "cat <<E\"O\"F
+x
+EOF
+git push -f"
+run "backslash heredoc delim" 2 "$GUARD" "$REPO" Bash "cat <<\\EOF
+x
+EOF
+git push -f"
+run "unterminated heredoc"  2 "$GUARD" "$REPO" Bash  "cat <<EOF
+git push -f"
+run "push --mir"            2 "$GUARD" "$REPO" Bash  "git push --mir"
+run "push --del"            2 "$GUARD" "$REPO" Bash  "git push --del origin develop"
+run "push --prun"           2 "$GUARD" "$REPO" Bash  "git push --prun"
+run "push --forc"           2 "$GUARD" "$REPO" Bash  "git push --forc origin feat"
+run "push -ud bundle"       2 "$GUARD" "$REPO" Bash  "git push -ud origin develop"
+run "push --all"            2 "$GUARD" "$REPO" Bash  "git push --all"
+run "push delete refspec"   2 "$GUARD" "$REPO" Bash  "git push origin :develop"
+run "rm relative path rm"   2 "$GUARD" "$REPO" Bash  "./bin/rm -rf /usr/x"
+run "rm glob via symlink"   2 "$GUARD" "$REPO" Bash  "rm -rf outl2/*"
+run "rm glob symlink slash" 2 "$GUARD" "$REPO" Bash  "rm -rf */"
+run "rm dotdot in path"     2 "$GUARD" "$REPO" Bash  "rm -rf outl2/../x"
+run "rm absolute glob"      2 "$GUARD" "$REPO" Bash  "rm -rf /usr/*"
+rm -f "$REPO/outl2"
+
 # Commit with staged .pem
 echo k > "$REPO/server.pem"
 git -C "$REPO" add server.pem
@@ -168,6 +201,13 @@ run "sh script file"        0 "$GUARD" "$REPO" Bash  "sh scripts/run.sh"
 run "bash --version"        0 "$GUARD" "$REPO" Bash  "bash --version"
 run "sudo -n git status"    0 "$GUARD" "$REPO" Bash  "sudo -n git status"
 run "rm -rf glob inside"    0 "$GUARD" "$REPO" Bash  "rm -rf build/*"
+run "xargs safe cmd"        0 "$GUARD" "$REPO" Bash  "git ls-files | xargs wc -l"
+run "find exec safe"        0 "$GUARD" "$REPO" Bash  "find . -name x -exec cat {} ;"
+run "push --dry-run"        0 "$GUARD" "$REPO" Bash  "git push --dry-run origin feat"
+run "heredoc quoted delim ok" 0 "$GUARD" "$REPO" Bash "cat <<'EOF'
+x
+EOF
+git status"
 run "no factory.json: .env" 0 "$GUARD" "$PLAIN" Edit "$PLAIN/.env"
 run "no factory.json: force" 0 "$GUARD" "$PLAIN" Bash "git push --force"
 
