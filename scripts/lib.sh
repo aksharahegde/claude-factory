@@ -13,17 +13,17 @@ fac_root() {
   fac_find_up "$1"
 }
 
-# fac_find_up <dir>: nearest ancestor of <dir> (or <dir> itself) holding .claude/factory.json.
+# fac_find_up <dir>: OUTERMOST ancestor of <dir> (or <dir> itself) holding .claude/factory.json, so a
+# config planted in a subdirectory cannot shadow the enclosing one.
 fac_find_up() {
   _fd=$1
+  _found=""
   while [ -n "$_fd" ] && [ "$_fd" != / ]; do
-    if [ -f "$_fd/.claude/factory.json" ]; then
-      printf '%s\n' "$_fd"
-      return 0
-    fi
+    [ -f "$_fd/.claude/factory.json" ] && _found=$_fd
     _fd=${_fd%/*}
   done
-  return 1
+  [ -n "$_found" ] || return 1
+  printf '%s\n' "$_found"
 }
 
 # fac_get <jq filter>: scalar from the config, empty when null or missing.
